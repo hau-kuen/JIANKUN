@@ -16,29 +16,59 @@ JIANKUN/
 ├── README.md
 ├── package.json
 ├── tsconfig.json
+├── vite.config.ts
 ├── config/
 │   └── cast/
 │       ├── host.example.json       # AI 主播人设配置模板
 │       └── guest.example.json      # AI 嘉宾人设配置模板
-└── src/
-    ├── types/
-    │   └── timeline.ts             # 统一时间轴 JSON 协议类型定义
-    ├── director/
-    │   ├── tacticalMapper.ts       # 20 区语义坐标映射与防重叠算法
-    │   └── cameraController.ts     # 5 大语义机位 2D->3D 姿态计算
-    ├── pipeline/
-    │   ├── hydrator.ts             # TTS 字级时间戳水合器
-    │   └── index.ts                # 流水线最小闭环演示入口
-    └── editor/
-        └── brollResolver.ts        # AI 剪辑素材检索与切片接口骨架
+├── src/
+│   ├── types/
+│   │   └── timeline.ts             # 统一时间轴 JSON 协议类型定义
+│   ├── director/
+│   │   ├── tacticalMapper.ts       # 20 区语义坐标映射与防重叠算法
+│   │   └── cameraController.ts     # 5 大语义机位 2D->3D 姿态计算
+│   ├── pipeline/
+│   │   ├── hydrator.ts             # TTS 字级时间戳水合器
+│   │   └── index.ts                # 流水线最小闭环演示入口
+│   ├── editor/
+│   │   └── brollResolver.ts        # AI 剪辑素材检索与切片接口骨架
+│   └── studio3d/                   # 可复用 3D 战术运镜演播台插件（零 UI 耦合）
+│       ├── TacticalStudio3D.ts     # 插件主入口类（mount / dispatch / playTimeline / export）
+│       ├── pitchBuilder.ts         # 105×68m 3D 球场、20/18 区草坪与「亦嘉光诚」水印
+│       ├── playerManager.ts        # 哑光立体 3D 球衣、无框文字与电影级明暗聚焦
+│       ├── cameraRig.ts            # 8 组广播机位、6 组演播室预设运镜、A→B 与微漂移
+│       ├── annotationLayer.ts      # 四大分组贴地战术标注 + 越位线/阵型紧凑凸包
+│       ├── timelineAdapter.ts      # MasterTimeline / TacticsCue 驱动桥接器
+│       └── exporter.ts             # 高清 PNG 截图 & WebM（含字幕/音轨）录屏导出
+└── studio-app/                     # 独立深色现代风演播台 GUI（可直接部署 GitHub Pages）
+    ├── index.html
+    ├── main.ts
+    ├── presets.ts                  # 4 套内置球队/阵型预设 + 时间轴试播示例
+    └── styles.css
 ```
 
 ## 快速开始
 
 ```bash
 npm install
-npm run typecheck
-npm run dev
+npm run typecheck      # 全工程 TypeScript 类型检查
+npm run dev            # 运行时间轴水合与坐标映射 CLI 验证
+npm run studio         # 启动 3D 战术运镜演播台（本地 GUI，默认 http://localhost:5173）
+npm run studio:build   # 打包独立演播台静态包到 dist-studio/
+```
+
+## 插件复用方式
+
+```ts
+import { TacticalStudio3D } from './src/studio3d/index.js';
+
+const studio = new TacticalStudio3D({
+  initialTheme: 'deep_blue',
+  initialZoneSystem: '20-zone',
+  watermarkText: '亦嘉光诚',
+});
+studio.mount(document.getElementById('stage')!);
+await studio.playTimeline(masterTimeline);
 ```
 
 ## 当前阶段
@@ -47,7 +77,7 @@ npm run dev
 - [x] 20 区语义坐标映射器（主客队镜像 + 防重叠）
 - [x] 5 大语义机位 3D 摄像机姿态计算器
 - [x] TTS 字级时间戳两阶段水合器
+- [x] 可复用 3D 战术运镜演播台插件（`src/studio3d/`）与独立深色 GUI（`studio-app/`）
 - [ ] 总编导 Agent（LLM 生成结构化分镜 JSON）
 - [ ] TTS 接入与字级时间戳提取
-- [ ] 3D 战术导播台录制输出管线
-- [ ] B-roll 检索、抽帧筛选与 Remotion/FFmpeg 渲染合成
+- [ ] 3D 演播台无头录片管线与 Remotion/FFmpeg 渲染合成

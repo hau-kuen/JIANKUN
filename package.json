@@ -1,19 +1,25 @@
 {
   "name": "jiankun-ai-football-studio",
-  "version": "0.1.0",
-  "description": "Multi-Agent AI Football Tactics Show Production Pipeline",
+  "version": "0.2.0",
+  "description": "Multi-Agent AI Football Tactics Show Production Pipeline & Reusable 3D Tactical Studio Plugin",
   "type": "module",
   "scripts": {
     "dev": "tsx src/pipeline/index.ts",
+    "studio": "vite",
+    "studio:build": "vite build",
+    "studio:preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "build": "tsc"
+    "build": "tsc && vite build"
   },
   "dependencies": {
+    "three": "^0.170.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/three": "^0.170.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0"
   }
 }
