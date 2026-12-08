@@ -108,10 +108,8 @@ export class GeminiNativeTts implements TtsProvider {
   public async synthesize(input: TtsSynthesizeInput): Promise<TtsSynthesizeResult> {
     const model = input.model ?? this.defaultModel;
     const cacheDir = input.cacheDir ?? this.defaultCacheDir;
-    const direction = input.voiceDirection ?? '';
-
     const hash = createHash('sha256')
-      .update(JSON.stringify({ model, voice: input.voiceName, direction, text: input.text }))
+      .update(JSON.stringify({ v: 'pure_text_v2', model, voice: input.voiceName, text: input.text }))
       .digest('hex')
       .slice(0, 16);
 
@@ -136,10 +134,8 @@ export class GeminiNativeTts implements TtsProvider {
       throw new Error('缺少 GEMINI_API_KEY，无法调用 Gemini 原生 TTS');
     }
 
-    // 2. 构造带表演指导的口播文本，直连 Gemini TTS REST API
-    const promptText = direction
-      ? `请严格用以下表演风格自然朗读冒号后的中文口播内容（不要读出风格说明）：\n风格：${direction}\n内容：${input.text}`
-      : input.text;
+    // 2. 严格只传纯台词文本（gemini-3.8-flash-tts 会把 text 内所有字原样朗读，严禁拼接风格设定）
+    const pureText = input.text.trim();
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     let resp: Response | null = null;
@@ -149,7 +145,7 @@ export class GeminiNativeTts implements TtsProvider {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }],
+          contents: [{ parts: [{ text: pureText }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
