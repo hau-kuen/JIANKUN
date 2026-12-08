@@ -38,7 +38,7 @@ export class PlayerManager {
 
   private homeColor: string;
   private awayColor: string;
-  private posture: PlayerPosture = 'tilted';
+  private posture: PlayerPosture = 'flat';
   private scaleFactor = 1.0;
   private ball: StudioBall = { x: 50, y: 50, visible: true };
   private ballMesh: THREE.Mesh;
@@ -346,8 +346,8 @@ export class PlayerManager {
       j.rotation.order = 'YXZ';
       j.rotation.x = -Math.PI / 2;
       j.position.set(0, 0.08, 0);
-      v.roleSprite.position.set(0, 0.55, -2.05);
-      v.nameSprite.position.set(0, 0.55, 2.05);
+      v.roleSprite.position.set(0, 0.35, -2.1);
+      v.nameSprite.position.set(0, 0.35, 2.1);
     } else if (this.posture === 'tilted') {
       // 微倾 35° 立牌（面向南侧主看台 +Z）
       j.rotation.order = 'YXZ';

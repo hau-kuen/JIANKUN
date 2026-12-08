@@ -142,27 +142,37 @@ export class GeminiNativeTts implements TtsProvider {
       : input.text;
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: input.voiceName,
+    let resp: Response | null = null;
+    let lastErr = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: input.voiceName,
+                },
               },
             },
           },
-        },
-      }),
-    });
+        }),
+      });
+      if (resp.ok) break;
+      lastErr = `Gemini TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 320)}`;
+      if ((resp.status === 503 || resp.status === 429) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(lastErr);
+    }
 
-    if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`Gemini TTS 请求失败 (${resp.status}): ${errText.slice(0, 400)}`);
+    if (!resp || !resp.ok) {
+      throw new Error(lastErr || 'Gemini TTS 请求失败');
     }
 
     const data = (await resp.json()) as {

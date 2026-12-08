@@ -151,7 +151,7 @@ export function studioApiPlugin(projectRoot: string): Plugin {
               mock: useMock,
             });
 
-            const wantRealVoice = Boolean(body.synthesizeVoice) && !useMock && flags.hasGeminiKey;
+            const wantRealVoice = Boolean(body.synthesizeVoice) && flags.hasGeminiKey;
             const voiced = await voiceAndHydrateTimeline(draftRes.timeline, {
               dryRunEstimate: !wantRealVoice,
               cacheDir: audioCacheDir,

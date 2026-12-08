@@ -20,13 +20,21 @@ export interface VoicePipelineOptions {
 export async function voiceAndHydrateTimeline(
   draft: MasterTimeline,
   options: VoicePipelineOptions = {}
-): Promise<{ timeline: MasterTimeline; cacheHits: number; synthesized: number }> {
+): Promise<{
+  timeline: MasterTimeline;
+  cacheHits: number;
+  synthesized: number;
+  fallbackCount: number;
+  voiceWarnings: string[];
+}> {
   const timeline: MasterTimeline = JSON.parse(JSON.stringify(draft));
   const cast: Record<string, CastProfile> = options.castProfiles ?? (await loadCastProfiles());
   const tts = options.provider ?? new GeminiNativeTts({ cacheDir: options.cacheDir });
 
   let cacheHits = 0;
   let synthesized = 0;
+  let fallbackCount = 0;
+  const voiceWarnings: string[] = [];
 
   for (const seg of timeline.segments) {
     const profile = cast[seg.dialogue.speaker_id];
@@ -34,8 +42,7 @@ export async function voiceAndHydrateTimeline(
       profile?.tts.voice_name ?? (seg.dialogue.speaker_id === 'zhuning' ? 'Fenrir' : 'Charon');
     const voiceDirection = profile?.tts.voice_direction;
 
-    if (options.dryRunEstimate) {
-      // 中文口播约 4.2 字/秒，加上标点停顿估算合理时长
+    const applyEstimateFallback = () => {
       const charCount = seg.dialogue.text.replace(/\s+/g, '').length;
       const estimatedMs = Math.max(1600, Math.round((charCount / 4.2) * 1000));
       seg.audio = {
@@ -46,33 +53,44 @@ export async function voiceAndHydrateTimeline(
         duration_ms: estimatedMs,
         word_timestamps: buildPhraseTimestamps(seg.dialogue.text, estimatedMs),
       };
+    };
+
+    if (options.dryRunEstimate) {
+      applyEstimateFallback();
       continue;
     }
 
-    const res = await tts.synthesize({
-      speakerId: seg.dialogue.speaker_id,
-      text: seg.dialogue.text,
-      voiceName,
-      voiceDirection,
-      emotion: seg.dialogue.emotion,
-      model: profile?.tts.model,
-      apiKey: options.apiKey,
-      cacheDir: options.cacheDir,
-    });
+    try {
+      const res = await tts.synthesize({
+        speakerId: seg.dialogue.speaker_id,
+        text: seg.dialogue.text,
+        voiceName,
+        voiceDirection,
+        emotion: seg.dialogue.emotion,
+        model: profile?.tts.model,
+        apiKey: options.apiKey,
+        cacheDir: options.cacheDir,
+      });
 
-    if (res.cached) cacheHits++;
-    else synthesized++;
+      if (res.cached) cacheHits++;
+      else synthesized++;
 
-    seg.audio = {
-      status: 'resolved',
-      file_path: res.filePath,
-      abs_start_ms: null,
-      abs_end_ms: null,
-      duration_ms: res.durationMs,
-      word_timestamps: res.wordTimestamps,
-    };
+      seg.audio = {
+        status: 'resolved',
+        file_path: res.filePath,
+        abs_start_ms: null,
+        abs_end_ms: null,
+        duration_ms: res.durationMs,
+        word_timestamps: res.wordTimestamps,
+      };
+    } catch (err) {
+      // 免费层遇 429 限流时优雅降级该段为估算时长 + 浏览器兜底朗读，保留已成功合成的真声段
+      fallbackCount++;
+      voiceWarnings.push(`[${seg.segment_id}] TTS 降级: ${(err as Error).message.slice(0, 140)}`);
+      applyEstimateFallback();
+    }
   }
 
   const hydrated = hydrateTimeline(timeline);
-  return { timeline: hydrated, cacheHits, synthesized };
+  return { timeline: hydrated, cacheHits, synthesized, fallbackCount, voiceWarnings };
 }

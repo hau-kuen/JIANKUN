@@ -416,11 +416,154 @@ function cleanSpokenText(text: string): string {
     .trim();
 }
 
+function normalizeTriggerRaw(raw: unknown): Record<string, unknown> {
+  const t = (raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {}) as Record<
+    string,
+    unknown
+  >;
+  const rawType = String(t.type ?? 'seg_start').toLowerCase();
+  if (rawType === 'segment_start' || rawType === 'start') t.type = 'seg_start';
+  else if (rawType === 'segment_ratio' || rawType === 'ratio') t.type = 'seg_ratio';
+  else if (rawType === 'word' || rawType === 'keyword' || rawType === 'word_anchor') {
+    t.type = 'word_anchor';
+  } else if (rawType !== 'seg_start' && rawType !== 'seg_ratio') {
+    t.type = 'seg_start';
+  }
+
+  if (t.match_text == null || typeof t.match_text !== 'string') delete t.match_text;
+  if (typeof t.ratio !== 'number' || Number.isNaN(t.ratio)) delete t.ratio;
+  if (typeof t.offset_ms !== 'number' || Number.isNaN(t.offset_ms)) delete t.offset_ms;
+  else t.offset_ms = Math.round(t.offset_ms);
+  t.resolved_abs_ms = null;
+  return t;
+}
+
+/** 对大模型常见的合理轻微格式偏差做宽容归一化，再交给 Zod 严格校验 */
+function normalizeRawTimeline(rawObj: unknown): unknown {
+  if (!rawObj || typeof rawObj !== 'object') return rawObj;
+  const root = { ...(rawObj as Record<string, unknown>) };
+  root.schema_version = '1.0.0';
+  if (typeof root.project_id !== 'string' || !root.project_id.trim()) {
+    root.project_id = `ep_${Date.now()}`;
+  }
+
+  const meta =
+    root.meta && typeof root.meta === 'object'
+      ? { ...(root.meta as Record<string, unknown>) }
+      : {};
+  if (typeof meta.title !== 'string' || !meta.title.trim()) {
+    meta.title = '阿琨与小宁子战术课堂';
+  }
+  if (typeof meta.resolution === 'string') {
+    const m = meta.resolution.match(/(\d+)\s*[xX×]\s*(\d+)/);
+    meta.resolution = {
+      width: m ? Number(m[1]) : 1920,
+      height: m ? Number(m[2]) : 1080,
+      fps: 60,
+    };
+  } else if (!meta.resolution || typeof meta.resolution !== 'object') {
+    meta.resolution = { width: 1920, height: 1080, fps: 60 };
+  }
+  meta.cast = {
+    jiankun: 'config/cast/jiankun.json',
+    zhuning: 'config/cast/zhuning.json',
+  };
+  root.meta = meta;
+
+  if (Array.isArray(root.segments)) {
+    root.segments = root.segments.map((item, idx) => {
+      const seg =
+        item && typeof item === 'object' ? { ...(item as Record<string, unknown>) } : {};
+      if (typeof seg.segment_id !== 'string' || !seg.segment_id.trim()) {
+        seg.segment_id = `seg_${String(idx + 1).padStart(3, '0')}`;
+      }
+      const dlg =
+        seg.dialogue && typeof seg.dialogue === 'object'
+          ? { ...(seg.dialogue as Record<string, unknown>) }
+          : {};
+      const rawSpeaker = String(
+        dlg.speaker_id ?? dlg.speaker ?? seg.speaker_id ?? seg.speaker ?? ''
+      )
+        .trim()
+        .toLowerCase();
+      if (rawSpeaker.includes('zhuning') || rawSpeaker.includes('小宁') || rawSpeaker.includes('宁子') || rawSpeaker === 'guest') {
+        dlg.speaker_id = 'zhuning';
+      } else if (rawSpeaker.includes('jiankun') || rawSpeaker.includes('阿琨') || rawSpeaker.includes('老爸') || rawSpeaker === 'host') {
+        dlg.speaker_id = 'jiankun';
+      } else {
+        dlg.speaker_id = idx % 2 === 0 ? 'zhuning' : 'jiankun';
+      }
+      if (typeof dlg.text !== 'string' || !dlg.text.trim()) {
+        const fallbackTxt = dlg.content ?? seg.text ?? seg.content;
+        if (typeof fallbackTxt === 'string') dlg.text = fallbackTxt;
+      }
+      if (typeof dlg.emotion !== 'string' || !dlg.emotion) dlg.emotion = 'engaged';
+      if (typeof dlg.pause_after_ms !== 'number' || Number.isNaN(dlg.pause_after_ms)) {
+        dlg.pause_after_ms = 300;
+      } else {
+        dlg.pause_after_ms = Math.max(0, Math.min(3000, Math.round(dlg.pause_after_ms)));
+      }
+      seg.dialogue = dlg;
+
+      if (typeof seg.layout === 'string') {
+        seg.layout = { mode: seg.layout };
+      } else if (!seg.layout || typeof seg.layout !== 'object') {
+        seg.layout = { mode: 'tactics_full' };
+      } else {
+        const lm = (seg.layout as Record<string, unknown>).mode;
+        if (
+          lm !== 'dual_studio' &&
+          lm !== 'tactics_full' &&
+          lm !== 'tactics_main_with_pip' &&
+          lm !== 'broll_full'
+        ) {
+          seg.layout = { mode: 'tactics_full' };
+        }
+      }
+
+      if (Array.isArray(seg.tactics_cues)) {
+        seg.tactics_cues = seg.tactics_cues
+          .filter((c) => c && typeof c === 'object')
+          .map((c, ci) => {
+            const cue = { ...(c as Record<string, unknown>) };
+            if (typeof cue.cue_id !== 'string' || !cue.cue_id.trim()) {
+              cue.cue_id = `cue_${idx + 1}_${ci + 1}`;
+            }
+            cue.trigger = normalizeTriggerRaw(cue.trigger);
+            if (!cue.params || typeof cue.params !== 'object') cue.params = {};
+            return cue;
+          });
+      } else {
+        seg.tactics_cues = [];
+      }
+
+      if (Array.isArray(seg.broll_cues)) {
+        seg.broll_cues = seg.broll_cues
+          .filter((b) => b && typeof b === 'object')
+          .map((b, bi) => {
+            const br = { ...(b as Record<string, unknown>) };
+            if (typeof br.cue_id !== 'string' || !br.cue_id.trim()) {
+              br.cue_id = `broll_${idx + 1}_${bi + 1}`;
+            }
+            br.trigger = normalizeTriggerRaw(br.trigger);
+            return br;
+          });
+      } else {
+        seg.broll_cues = [];
+      }
+
+      return seg;
+    });
+  }
+
+  return root;
+}
+
 export function sanitizeAndValidateTimeline(
   rawObj: unknown,
   allowedSpeakers: string[]
 ): { timeline: MasterTimeline; warnings: string[] } {
-  const parsed = MasterTimelineDraftSchema.parse(rawObj);
+  const parsed = MasterTimelineDraftSchema.parse(normalizeRawTimeline(rawObj));
   const warnings: string[] = [];
   const validZoneSet = new Set<string>(VALID_ZONES);
   const validCamSet = new Set<string>(VALID_CAMERA_PRESETS);
@@ -519,36 +662,60 @@ async function callGeminiJson(
   systemPrompt: string,
   userPrompt: string,
   apiKey: string,
-  model: string,
+  primaryModel: string,
   temperature: number
-): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-      generationConfig: {
-        temperature,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+): Promise<{ text: string; modelUsed: string }> {
+  const candidates = Array.from(
+    new Set([
+      primaryModel,
+      'gemini-3.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash-lite',
+    ])
+  );
 
-  if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Gemini API 调用失败 (${resp.status}): ${errText.slice(0, 400)}`);
+  let lastError = '未知错误';
+
+  for (const model of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error(`Gemini API (${model}) 返回内容为空`);
+        return { text, modelUsed: model };
+      }
+
+      const errText = await resp.text();
+      lastError = `Gemini API (${model}) 调用失败 (${resp.status}): ${errText.slice(0, 320)}`;
+      // 404 模型不可用直接切下一个候选；503/429 短暂退避后重试或切下一个候选
+      if (resp.status === 404) break;
+      if ((resp.status === 503 || resp.status === 429) && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (resp.status !== 503 && resp.status !== 429) {
+        throw new Error(lastError);
+      }
+    }
   }
 
-  const data = (await resp.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error('Gemini API 返回内容为空');
-  }
-  return text;
+  throw new Error(lastError);
 }
 
 async function callOpenAiJson(
@@ -1018,8 +1185,10 @@ export async function generateShowScript(req: ShowrunnerRequest): Promise<Showru
 
   if (chosen === 'gemini') {
     if (!geminiKey) throw new Error('选择了 gemini 提供方，但未设置 GEMINI_API_KEY');
-    modelUsed = req.model ?? process.env.SHOWRUNNER_GEMINI_MODEL ?? 'gemini-2.5-flash';
-    rawText = await callGeminiJson(systemPrompt, userPrompt, geminiKey, modelUsed, temperature);
+    const primaryModel = req.model ?? process.env.SHOWRUNNER_GEMINI_MODEL ?? 'gemini-3.5-flash-lite';
+    const res = await callGeminiJson(systemPrompt, userPrompt, geminiKey, primaryModel, temperature);
+    rawText = res.text;
+    modelUsed = res.modelUsed;
   } else {
     if (!openaiKey) throw new Error('选择了 openai 提供方，但未设置 OPENAI_API_KEY');
     const baseUrl = req.baseUrl ?? process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1';
