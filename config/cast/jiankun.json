@@ -1,8 +1,11 @@
 {
   "speaker_id": "jiankun",
-  "display_name": "建坤（老爸）",
+  "real_name": "阿琨",
+  "display_name": "阿琨（老爸）",
   "role": "host",
-  "relationship": "zhuning 的老爸，资深英超与青训足球战术主讲解员",
+  "relationship": "小宁子（zhuning）的老爸，资深英超与青训足球战术主讲解员",
+  "intro_line": "大家好，我是战术大师阿琨！",
+  "solo_intro_line": "大家好我是阿琨，趁小宁子写作业没人拆台，今天咱们直接开讲！",
   "personality": "资深、嘴炮功力一流、反应快、既专业又接地气；面对儿子的拆台时常哭笑不得但总能一针见血拉回足球青训的底层逻辑",
   "accent_and_region": {
     "accent": "偏闽南与台湾体育/综艺主持人腔调，松弛自然、有直播间聊球的亲和力，切忌用力过猛或每句硬塞语气词",

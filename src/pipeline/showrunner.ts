@@ -20,9 +20,12 @@ export type ShowrunnerProvider = 'auto' | 'gemini' | 'openai';
 
 export interface CastProfile {
   speaker_id: string;
+  real_name?: string;
   display_name: string;
   role: 'host' | 'guest';
   relationship?: string;
+  intro_line?: string;
+  solo_intro_line?: string;
   personality: string;
   accent_and_region: {
     accent: string;
@@ -71,6 +74,8 @@ export interface ShowrunnerRequest {
   };
   /** 离线 Mock 模式：不调外部 API，直接生成一份高质量父子搞笑互动协议样例 */
   mock?: boolean;
+  /** 是否在每期开头自动前置固定片头（默认 true；固定台词可永久复用本地 TTS 缓存） */
+  includeStandardIntro?: boolean;
 }
 
 export interface ShowrunnerResult {
@@ -334,13 +339,14 @@ export function buildShowrunnerPrompts(
     mode === 'jiankun-zhuning-talk'
       ? `
 【父子搞笑互动编排（必须严格落实，互动密度：${comedyLevel}）】
-1. 开场破冰（第1~2段）：zhuning 必须先用 10 岁校队小孩的贱兮兮口吻拆台老爸、自吹校队操作或抛出反直觉灵魂发问，jiankun 哭笑不得接梗破题。
-2. 战术拆解穿插笑点（中段）：每讲透 1 个硬核战术动作，就让 zhuning 拿“校队踢球翻车现场”（如全队追着球跑、门前偷鸡被吹越位、后卫逛街被体育老师罚跑十圈）强行类比，jiankun 顺势用大陆日常比喻（早高峰挤地铁、食堂抢包子等）讲清青训底层基本功（抬头扫描、身体朝向、位置平衡）。
-3. 节奏自然交替：父子对话一捧一逗，避免连续 3 段都是同一个人干念说明书；zhuning 发言短促机灵（25~60字），jiankun 发言连贯有画面感（55~115字）。
+0. 名字与片头衔接：老爸对外一律自称“阿琨”，儿子自称“小宁子”。系统会在每期最前面自动拼接固定片头（阿琨：“大家好，我是战术大师阿琨！” → 小宁子：“别信他啦，他踢球跑两步就喘，我是小宁子！”），因此你的第一段不要重复做自我介绍，直接顺着片头的拆台顺势切入本期主题！
+1. 开场破冰（第1~2段）：小宁子顺势继续调侃或用 10 岁校队小孩的贱兮兮口吻抛出反直觉灵魂发问，阿琨哭笑不得接梗破题。
+2. 战术拆解穿插笑点（中段）：每讲透 1 个硬核战术动作，就让小宁子拿“校队踢球翻车现场”（如全队追着球跑、门前偷鸡被吹越位、后卫逛街被体育老师罚跑十圈）强行类比，阿琨顺势用大陆日常比喻（早高峰挤地铁、食堂抢包子等）讲清青训底层基本功（抬头扫描、身体朝向、位置平衡）。
+3. 节奏自然交替：父子对话一捧一逗，避免连续 3 段都是同一个人干念说明书；小宁子发言短促机灵（25~60字），阿琨发言连贯有画面感（55~115字）。
 4. 结尾金句斗嘴（最后1~2段）：用一句好记的青训口诀收束，最后留一个小包袱互怼收尾。`
       : `
 【单人口播节奏】
-保持主持人连贯脱口秀语感，穿插自然的生活化大陆类比与自嘲吐槽，禁止 1/2/3 公文式罗列。`;
+老爸自称“阿琨”，系统会自动前置单人固定片头（“大家好我是阿琨，趁小宁子写作业没人拆台，今天咱们直接开讲！”），正文直接切入主题；保持主持人连贯脱口秀语感，穿插自然的生活化大陆类比与自嘲吐槽，禁止 1/2/3 公文式罗列。`;
 
   const systemPrompt = `你是 JIANKUN AI 足球战术节目的「总编导（Showrunner）」。
 你的唯一任务是输出一份严格符合 MasterTimeline v1.0.0 协议的纯 JSON 剧本草案（禁止输出任何 Markdown 解释文字）。
@@ -854,6 +860,112 @@ function buildMockTimeline(req: ShowrunnerRequest): MasterTimeline {
   };
 }
 
+/**
+ * 固定栏目片头（拆台扎心版 · 约 4 秒）
+ * 固定台词在 Gemini TTS 缓存下只需合成一次，后续每期零成本直接复用
+ */
+export function buildStandardIntroSegments(
+  mode: ShowMode,
+  cast?: { jiankun: CastProfile; zhuning: CastProfile }
+): MasterTimeline['segments'] {
+  const jkIntro = cast?.jiankun.intro_line ?? '大家好，我是战术大师阿琨！';
+  const znIntro = cast?.zhuning.intro_line ?? '别信他啦，他踢球跑两步就喘，我是小宁子！';
+  const jkSolo =
+    cast?.jiankun.solo_intro_line ??
+    '大家好我是阿琨，趁小宁子写作业没人拆台，今天咱们直接开讲！';
+
+  if (mode === 'jiankun') {
+    return [
+      {
+        segment_id: 'intro_001',
+        dialogue: { speaker_id: 'jiankun', text: jkSolo, emotion: 'engaged', pause_after_ms: 260 },
+        audio: { status: 'pending', abs_start_ms: null, abs_end_ms: null, duration_ms: null, word_timestamps: [] },
+        layout: { mode: 'tactics_full' },
+        tactics_cues: [
+          {
+            cue_id: 'intro_cam_01',
+            trigger: { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null },
+            action: 'set_camera',
+            params: { preset: 'broadcast_main', target_zone: 'CENTER_CIRCLE', duration_ms: 1400 },
+          },
+        ],
+        broll_cues: [],
+      },
+    ];
+  }
+
+  if (mode === 'zhuning') {
+    return [
+      {
+        segment_id: 'intro_001',
+        dialogue: { speaker_id: 'zhuning', text: znIntro, emotion: 'playful', pause_after_ms: 240 },
+        audio: { status: 'pending', abs_start_ms: null, abs_end_ms: null, duration_ms: null, word_timestamps: [] },
+        layout: { mode: 'tactics_full' },
+        tactics_cues: [
+          {
+            cue_id: 'intro_cam_01',
+            trigger: { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null },
+            action: 'set_camera',
+            params: { preset: 'broadcast_main', target_zone: 'CENTER_CIRCLE', duration_ms: 1200 },
+          },
+        ],
+        broll_cues: [],
+      },
+    ];
+  }
+
+  return [
+    {
+      segment_id: 'intro_001',
+      dialogue: { speaker_id: 'jiankun', text: jkIntro, emotion: 'confident', pause_after_ms: 140 },
+      audio: { status: 'pending', abs_start_ms: null, abs_end_ms: null, duration_ms: null, word_timestamps: [] },
+      layout: { mode: 'tactics_full' },
+      tactics_cues: [
+        {
+          cue_id: 'intro_cam_01',
+          trigger: { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null },
+          action: 'set_camera',
+          params: { preset: 'top_down_2d', target_zone: 'CENTER_CIRCLE', duration_ms: 900 },
+        },
+      ],
+      broll_cues: [],
+    },
+    {
+      segment_id: 'intro_002',
+      dialogue: { speaker_id: 'zhuning', text: znIntro, emotion: 'playful', pause_after_ms: 280 },
+      audio: { status: 'pending', abs_start_ms: null, abs_end_ms: null, duration_ms: null, word_timestamps: [] },
+      layout: { mode: 'tactics_full' },
+      tactics_cues: [
+        {
+          cue_id: 'intro_cam_02',
+          trigger: { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null },
+          action: 'set_camera',
+          params: { preset: 'broadcast_main', target_zone: 'CENTER_CIRCLE', duration_ms: 1200 },
+        },
+      ],
+      broll_cues: [],
+    },
+  ];
+}
+
+function prependIntroIfNeeded(
+  timeline: MasterTimeline,
+  mode: ShowMode,
+  includeStandardIntro: boolean,
+  cast?: { jiankun: CastProfile; zhuning: CastProfile }
+): MasterTimeline {
+  if (!includeStandardIntro) return timeline;
+  const firstText = timeline.segments[0]?.dialogue.text ?? '';
+  if (firstText.includes('我是战术大师阿琨') || firstText.includes('趁小宁子写作业')) {
+    return timeline;
+  }
+  const introSegs = buildStandardIntroSegments(mode, cast);
+  return {
+    ...timeline,
+    segments: [...introSegs, ...timeline.segments],
+  };
+}
+
 // ==========================================
 // 6. 总编导主函数 generateShowScript()
 // ==========================================
@@ -862,21 +974,22 @@ export async function generateShowScript(req: ShowrunnerRequest): Promise<Showru
   await loadLocalEnvIfPresent();
 
   const mode: ShowMode = req.mode ?? 'jiankun-zhuning-talk';
+  const includeIntro = req.includeStandardIntro ?? true;
   const allowedSpeakers =
     mode === 'jiankun' ? ['jiankun'] : mode === 'zhuning' ? ['zhuning'] : ['jiankun', 'zhuning'];
+  const cast = await loadCastProfiles(req.castPaths);
 
   if (req.mock) {
     const mockRaw = buildMockTimeline(req);
     const { timeline, warnings } = sanitizeAndValidateTimeline(mockRaw, allowedSpeakers);
     return {
-      timeline,
+      timeline: prependIntroIfNeeded(timeline, mode, includeIntro, cast),
       warnings,
       providerUsed: 'mock',
       modelUsed: 'offline-mock-showrunner',
     };
   }
 
-  const cast = await loadCastProfiles(req.castPaths);
   const { systemPrompt, userPrompt } = buildShowrunnerPrompts(req, cast);
   const temperature = req.temperature ?? 0.82;
 
@@ -930,7 +1043,12 @@ export async function generateShowScript(req: ShowrunnerRequest): Promise<Showru
   }
 
   const { timeline, warnings } = sanitizeAndValidateTimeline(rawObj, allowedSpeakers);
-  return { timeline, warnings, providerUsed: chosen, modelUsed };
+  return {
+    timeline: prependIntroIfNeeded(timeline, mode, includeIntro, cast),
+    warnings,
+    providerUsed: chosen,
+    modelUsed,
+  };
 }
 
 // ==========================================

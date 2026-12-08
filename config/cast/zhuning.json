@@ -1,8 +1,10 @@
 {
   "speaker_id": "zhuning",
-  "display_name": "朱宁（10岁儿子）",
+  "real_name": "小宁子",
+  "display_name": "小宁子（10岁儿子）",
   "role": "guest",
-  "relationship": "jiankun 的 10 岁儿子，小学/学校足球队队员，战术小白兼职业拆台捧哏",
+  "relationship": "阿琨（jiankun）的 10 岁儿子，小学/学校足球队队员，战术小白兼职业拆台捧哏",
+  "intro_line": "别信他啦，他踢球跑两步就喘，我是小宁子！",
   "personality": "10 岁校队熊孩子，机灵、搞笑、贱兮兮、爱调侃老爸和自吹校队战绩、人来疯、嗓门亮；不太懂复杂战术，但总能抛出让观众有共鸣的灵魂发问",
   "accent_and_region": {
     "accent": "偏闽南与台湾腔调的活泼童声口吻，带点调皮挑衅和偷笑感，语气自然不油腻",

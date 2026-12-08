@@ -335,7 +335,12 @@ function syncSubtitleUI(): void {
   const sub = studio.getSubtitle();
   if (sub.visible && sub.text) {
     subtitleBar.classList.remove('hidden');
-    subSpeaker.textContent = sub.speaker.toUpperCase();
+    subSpeaker.textContent =
+      sub.speaker === 'jiankun'
+        ? '阿琨'
+        : sub.speaker === 'zhuning'
+          ? '小宁子'
+          : sub.speaker.toUpperCase();
     subText.textContent = sub.text;
   } else {
     subtitleBar.classList.add('hidden');

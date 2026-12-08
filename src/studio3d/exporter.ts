@@ -143,7 +143,12 @@ export class StudioExporter {
     ctx.font = `700 ${Math.round(barH * 0.28)}px "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const speakerLabel = sub.speaker.toUpperCase();
+    const speakerLabel =
+      sub.speaker === 'jiankun'
+        ? '阿琨'
+        : sub.speaker === 'zhuning'
+          ? '小宁子'
+          : sub.speaker.toUpperCase();
     ctx.fillText(speakerLabel, badgeX, badgeY);
 
     const waveX = badgeX + ctx.measureText(speakerLabel).width + 16;
