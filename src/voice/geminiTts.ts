@@ -11,7 +11,7 @@ const __dirname = dirname(__filename);
 const DEFAULT_CACHE_DIR = resolve(__dirname, '../../out/audio-cache');
 
 /**
- * 将 Gemini TTS 返回的 16-bit PCM (24kHz mono) 封装为标准 RIFF WAV
+ * 将 16-bit PCM (24kHz mono) 封装为标准 RIFF WAV
  */
 export function pcm16ToWav(pcmData: Buffer, sampleRate = 24000, channels = 1): Buffer {
   const bytesPerSample = 2;
@@ -23,20 +23,20 @@ export function pcm16ToWav(pcmData: Buffer, sampleRate = 24000, channels = 1): B
   header.writeUInt32LE(36 + pcmData.length, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk size
-  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
   header.writeUInt16LE(channels, 22);
   header.writeUInt32LE(sampleRate, 24);
   header.writeUInt32LE(byteRate, 28);
   header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(16, 34); // bits per sample
+  header.writeUInt16LE(16, 34);
   header.write('data', 36);
   header.writeUInt32LE(pcmData.length, 40);
 
   return Buffer.concat([header, pcmData]);
 }
 
-/** 从本地 WAV 文件头精确计算音频时长（毫秒） */
+/** 从本地 WAV 文件头精确计算音频时长（毫秒），兼容含额外 chunk 的标准 RIFF WAV */
 export function readWavDurationMs(wavBuf: Buffer): { durationMs: number; sampleRate: number } {
   if (wavBuf.length < 44 || wavBuf.toString('ascii', 0, 4) !== 'RIFF') {
     throw new Error('无效的 WAV 文件');
@@ -44,7 +44,20 @@ export function readWavDurationMs(wavBuf: Buffer): { durationMs: number; sampleR
   const channels = wavBuf.readUInt16LE(22) || 1;
   const sampleRate = wavBuf.readUInt32LE(24) || 24000;
   const bitsPerSample = wavBuf.readUInt16LE(34) || 16;
-  const dataSize = wavBuf.readUInt32LE(40);
+
+  // 扫描找到 'data' subchunk，避免某些 WAV 头包含 LIST/INFO 导致偏移错位
+  let dataSize = wavBuf.length - 44;
+  let offset = 12;
+  while (offset + 8 <= wavBuf.length) {
+    const chunkId = wavBuf.toString('ascii', offset, offset + 4);
+    const chunkSize = wavBuf.readUInt32LE(offset + 4);
+    if (chunkId === 'data') {
+      dataSize = chunkSize;
+      break;
+    }
+    offset += 8 + chunkSize + (chunkSize % 2);
+  }
+
   const byteRate = sampleRate * channels * (bitsPerSample / 8);
   return {
     durationMs: Math.max(200, Math.round((dataSize / byteRate) * 1000)),
@@ -59,7 +72,6 @@ export function buildPhraseTimestamps(text: string, totalDurationMs: number): Wo
   const cleaned = text.trim();
   if (!cleaned) return [];
 
-  // 按中文标点切分语义短句，保留连续内容以便 includes(match_text) 精确命中
   const rawParts = cleaned
     .split(/(?<=[，。！？；：、,.!?;:])/)
     .map((s) => s.trim())
@@ -91,9 +103,22 @@ export function buildPhraseTimestamps(text: string, totalDurationMs: number): Wo
   return result;
 }
 
+interface InteractionsTtsResponse {
+  steps?: Array<{
+    type?: string;
+    content?: Array<{
+      type?: string;
+      data?: string;
+      mime_type?: string;
+    }>;
+  }>;
+}
+
 /**
- * Gemini 原生 TTS 直连客户端（gemini-3.8-flash-tts）
- * 自带基于内容 SHA-256 的本地 WAV 磁盘缓存，重复调试画面/运镜零重复消耗 Token
+ * Gemini 原生 TTS 直连客户端（gemini-3.8-flash-tts / v1beta/interactions）
+ * - 通过 speech_metadata.style 独立注入闽南/台湾腔与表演风格（绝不会把设定念出来）
+ * - 主模型触发免费层 429 每日 10 次限额时，自动无缝降级到 gemini-3.8-flash-lite-tts
+ * - 基于内容 SHA-256 本地 WAV 磁盘缓存，重复调试画面/运镜零重复消耗 Token
  */
 export class GeminiNativeTts implements TtsProvider {
   private readonly defaultModel: string;
@@ -106,17 +131,27 @@ export class GeminiNativeTts implements TtsProvider {
   }
 
   public async synthesize(input: TtsSynthesizeInput): Promise<TtsSynthesizeResult> {
-    const model = input.model ?? this.defaultModel;
+    const primaryModel = input.model ?? this.defaultModel;
     const cacheDir = input.cacheDir ?? this.defaultCacheDir;
+    const style = (input.voiceDirection ?? '').trim();
+    const pureText = input.text.trim();
+
     const hash = createHash('sha256')
-      .update(JSON.stringify({ v: 'pure_text_v2', model, voice: input.voiceName, text: input.text }))
+      .update(
+        JSON.stringify({
+          v: 'interactions_style_v3',
+          voice: input.voiceName,
+          style,
+          text: pureText,
+        })
+      )
       .digest('hex')
       .slice(0, 16);
 
     const filePath = resolve(cacheDir, `${input.speakerId}_${input.voiceName}_${hash}.wav`);
     await mkdir(cacheDir, { recursive: true });
 
-    // 1. 优先命中本地音频缓存，避免重复消耗 Token
+    // 1. 优先命中本地 WAV 缓存，避免重复扣费
     if (existsSync(filePath)) {
       const wavBuf = await readFile(filePath);
       const { durationMs, sampleRate } = readWavDurationMs(wavBuf);
@@ -125,7 +160,7 @@ export class GeminiNativeTts implements TtsProvider {
         durationMs,
         sampleRate,
         cached: true,
-        wordTimestamps: buildPhraseTimestamps(input.text, durationMs),
+        wordTimestamps: buildPhraseTimestamps(pureText, durationMs),
       };
     }
 
@@ -134,64 +169,81 @@ export class GeminiNativeTts implements TtsProvider {
       throw new Error('缺少 GEMINI_API_KEY，无法调用 Gemini 原生 TTS');
     }
 
-    // 2. 严格只传纯台词文本（gemini-3.8-flash-tts 会把 text 内所有字原样朗读，严禁拼接风格设定）
-    const pureText = input.text.trim();
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    let resp: Response | null = null;
+    // 2. 调用 v1beta/interactions（支持 speech_metadata.style 精准控制闽南/台湾口音且绝不朗读设定）
+    const modelCandidates = Array.from(new Set([primaryModel, 'gemini-3.8-flash-lite-tts']));
+    let audioDataB64 = '';
+    let mimeType = 'audio/wav';
     let lastErr = '';
-    for (let attempt = 0; attempt < 3; attempt++) {
-      resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: pureText }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: input.voiceName,
-                },
-              },
-            },
+
+    for (const model of modelCandidates) {
+      const contentItem: Record<string, unknown> = {
+        type: 'text',
+        text: pureText,
+      };
+      if (style) {
+        contentItem.annotations = [
+          {
+            type: 'speech_metadata',
+            style,
           },
-        }),
-      });
-      if (resp.ok) break;
-      lastErr = `Gemini TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 320)}`;
-      if ((resp.status === 503 || resp.status === 429) && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        ];
+      }
+
+      const resp = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/interactions',
+        {
+          method: 'POST',
+          headers: {
+            'x-goog-api-key': apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model,
+            input: [
+              {
+                type: 'user_input',
+                content: [contentItem],
+              },
+            ],
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: [{ voice: input.voiceName }],
+            },
+          }),
+        }
+      );
+
+      if (resp.ok) {
+        const data = (await resp.json()) as InteractionsTtsResponse;
+        for (const step of data.steps ?? []) {
+          const audioPart = step.content?.find((c) => c.type === 'audio' && c.data);
+          if (audioPart?.data) {
+            audioDataB64 = audioPart.data;
+            mimeType = audioPart.mime_type ?? 'audio/wav';
+            break;
+          }
+        }
+        if (audioDataB64) break;
+        lastErr = `Gemini Interactions TTS (${model}) 响应未包含音频数据`;
+        continue;
+      }
+
+      lastErr = `Gemini Interactions TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 300)}`;
+      // 429/503 自动切换至下一个候选模型（如 flash-lite-tts）
+      if (resp.status === 429 || resp.status === 503 || resp.status === 404) {
         continue;
       }
       throw new Error(lastErr);
     }
 
-    if (!resp || !resp.ok) {
-      throw new Error(lastErr || 'Gemini TTS 请求失败');
+    if (!audioDataB64) {
+      throw new Error(lastErr || 'Gemini TTS 合成失败');
     }
 
-    const data = (await resp.json()) as {
-      candidates?: Array<{
-        content?: {
-          parts?: Array<{
-            inlineData?: { mimeType?: string; data?: string };
-          }>;
-        };
-      }>;
-    };
-
-    const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-    if (!inline?.data) {
-      throw new Error('Gemini TTS 响应中未包含音频数据');
-    }
-
-    const rawBuf = Buffer.from(inline.data, 'base64');
-    const mime = inline.mimeType ?? 'audio/L16;codec=pcm;rate=24000';
-    const rateMatch = mime.match(/rate=(\d+)/i);
+    const rawBuf = Buffer.from(audioDataB64, 'base64');
+    const rateMatch = mimeType.match(/rate=(\d+)/i);
     const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-
-    const wavBuf = mime.includes('wav') ? rawBuf : pcm16ToWav(rawBuf, sampleRate, 1);
+    const wavBuf = mimeType.includes('wav') ? rawBuf : pcm16ToWav(rawBuf, sampleRate, 1);
     await writeFile(filePath, wavBuf);
 
     const { durationMs } = readWavDurationMs(wavBuf);
@@ -200,7 +252,7 @@ export class GeminiNativeTts implements TtsProvider {
       durationMs,
       sampleRate,
       cached: false,
-      wordTimestamps: buildPhraseTimestamps(input.text, durationMs),
+      wordTimestamps: buildPhraseTimestamps(pureText, durationMs),
     };
   }
 }

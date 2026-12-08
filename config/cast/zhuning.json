@@ -34,7 +34,7 @@
     "model": "gemini-3.8-flash-tts",
     "voice_name": "Fenrir",
     "alternative_voices": ["Puck"],
-    "voice_direction": "亢奋、人来疯、嗓门偏大、带点贱兮兮坏笑和闽南/台湾口音的 10 岁小男孩口吻",
+    "voice_direction": "Energetic, cheeky, playful 10-year-old boy voice with a natural Taiwanese and Minnan Mandarin accent, bright teasing tone like a mischievous kid bantering with his dad",
     "default_emotion": "playful"
   }
 }
