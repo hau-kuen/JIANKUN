@@ -185,6 +185,17 @@ document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
   });
 });
 
+document.querySelectorAll<HTMLButtonElement>('[data-formation]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const team = ($<HTMLSelectElement>('selFormTeam').value === 'away' ? 'away' : 'home') as
+      | 'home'
+      | 'away';
+    const formation = btn.dataset.formation!;
+    studio.setFormation(team, formation, 1100);
+    hudStatus.textContent = `${team === 'home' ? '主队' : '客队'}已切换至 ${formation} 阵型`;
+  });
+});
+
 document.querySelectorAll<HTMLButtonElement>('[data-posture]').forEach((btn) => {
   btn.addEventListener('click', () => {
     studio.setPlayerPosture(btn.dataset.posture as PlayerPosture);
@@ -295,7 +306,99 @@ $<HTMLInputElement>('chkAwayHull').addEventListener('change', (e) => {
 
 // ============ 5. 管线驱动与导出 ============
 const txtTimeline = $<HTMLTextAreaElement>('txtTimeline');
+const apiBadge = $<HTMLDivElement>('apiBadge');
+const inpTopic = $<HTMLInputElement>('inpTopic');
+const selShowMode = $<HTMLSelectElement>('selShowMode');
+const inpSegCount = $<HTMLInputElement>('inpSegCount');
+const chkRealTts = $<HTMLInputElement>('chkRealTts');
+const btnProduceLive = $<HTMLButtonElement>('btnProduceLive');
+const btnProduceMock = $<HTMLButtonElement>('btnProduceMock');
+
 txtTimeline.value = JSON.stringify(DEMO_MASTER_TIMELINE, null, 2);
+
+async function checkLocalApiHealth(): Promise<void> {
+  try {
+    const resp = await fetch('/api/health');
+    if (!resp.ok) throw new Error('offline');
+    const data = (await resp.json()) as {
+      readyForLiveShowrunner: boolean;
+      readyForGeminiTts: boolean;
+    };
+    if (data.readyForLiveShowrunner && data.readyForGeminiTts) {
+      apiBadge.className = 'status-pill ready';
+      apiBadge.textContent = '● 本地出片服务已就绪：大模型编导 + Gemini 原生真声 TTS 可用';
+    } else if (data.readyForLiveShowrunner) {
+      apiBadge.className = 'status-pill ready';
+      apiBadge.textContent = '● 本地编导 API 已就绪（未配 GEMINI_API_KEY，配音将自动使用浏览器试听）';
+    } else {
+      apiBadge.className = 'status-pill warn';
+      apiBadge.textContent = '● 本地服务在线：暂未在 .env 配置密钥，一键生成将自动走离线样例模式';
+    }
+  } catch {
+    apiBadge.className = 'status-pill';
+    apiBadge.textContent = '○ 静态预览模式（运行 npm run studio 可启用一键 AI 编导与配音服务）';
+  }
+}
+
+void checkLocalApiHealth();
+
+async function runProduce(forceMock: boolean): Promise<void> {
+  const topic = inpTopic.value.trim();
+  if (!topic) {
+    hudStatus.textContent = '请先输入战术选题或比赛题目';
+    return;
+  }
+
+  btnProduceLive.disabled = true;
+  btnProduceMock.disabled = true;
+  hudStatus.textContent = forceMock
+    ? '正在生成阿琨 & 小宁子离线样例剧本...'
+    : '总编导正在写剧本并合成阿琨 & 小宁子配音，请稍候...';
+
+  try {
+    const resp = await fetch('/api/produce', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic,
+        mode: selShowMode.value,
+        segmentCount: Number(inpSegCount.value) || 8,
+        synthesizeVoice: chkRealTts.checked,
+        mock: forceMock,
+      }),
+    });
+    const data = (await resp.json()) as {
+      ok: boolean;
+      error?: string;
+      timeline?: MasterTimeline;
+      providerUsed?: string;
+      voiceMode?: string;
+      cacheHits?: number;
+      synthesized?: number;
+    };
+
+    if (!resp.ok || !data.ok || !data.timeline) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+
+    txtTimeline.value = JSON.stringify(data.timeline, null, 2);
+    const voiceSummary =
+      data.voiceMode === 'gemini-tts'
+        ? `Gemini真声(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
+        : '浏览器语音试听';
+    hudStatus.textContent = `出片就绪 [${data.providerUsed} | ${voiceSummary}]，开始有声播演...`;
+    await studio.playTimeline(data.timeline);
+    hudStatus.textContent = `播演完成：${data.timeline.meta.title}`;
+  } catch (err) {
+    hudStatus.textContent = `一键出片失败：${(err as Error).message}`;
+  } finally {
+    btnProduceLive.disabled = false;
+    btnProduceMock.disabled = false;
+  }
+}
+
+btnProduceLive.addEventListener('click', () => void runProduce(false));
+btnProduceMock.addEventListener('click', () => void runProduce(true));
 
 $<HTMLButtonElement>('btnRunTimeline').addEventListener('click', async () => {
   try {

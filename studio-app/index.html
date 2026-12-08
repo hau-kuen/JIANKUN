@@ -126,6 +126,23 @@
               <button class="btn" data-preset="empty">纯球场底图</button>
             </div>
 
+            <div class="section-title">一键丝滑变阵（20 区自动镜像）</div>
+            <div class="row-inline">
+              <label>目标球队</label>
+              <select id="selFormTeam">
+                <option value="home">主队（左攻右）</option>
+                <option value="away">客队（右攻左）</option>
+              </select>
+            </div>
+            <div class="btn-grid-3">
+              <button class="btn ghost" data-formation="4-3-3">4-3-3</button>
+              <button class="btn ghost" data-formation="4-4-2">4-4-2</button>
+              <button class="btn ghost" data-formation="4-2-3-1">4-2-3-1</button>
+              <button class="btn ghost" data-formation="3-2-5">3-2-5</button>
+              <button class="btn ghost" data-formation="3-4-3">3-4-3</button>
+              <button class="btn ghost" data-formation="5-3-2">5-3-2</button>
+            </div>
+
             <div class="section-title">球衣姿态与缩放（无框哑光）</div>
             <div class="btn-grid-3">
               <button class="btn" data-posture="flat">平贴草坪</button>
@@ -209,7 +226,36 @@
 
           <!-- 5. 管线与导出 -->
           <section class="panel" data-panel="pipeline">
-            <div class="section-title">JIANKUN MasterTimeline 驱动演示</div>
+            <div class="section-title">AI 一键出片工作台（阿琨 & 小宁子）</div>
+            <div id="apiBadge" class="status-pill">检测本地编导/配音服务中...</div>
+
+            <div class="editor-card" style="margin-top: 8px">
+              <label class="hint">战术选题或比赛复盘题目</label>
+              <input
+                id="inpTopic"
+                type="text"
+                value="边后卫内收怎么帮球队打穿低位 4-4-2 防守"
+                placeholder="例如：阿森纳定位球战术拆解 / 什么是越位陷阱"
+              />
+              <div class="row-inline" style="margin-top: 8px; margin-bottom: 4px">
+                <select id="selShowMode" style="flex: 1">
+                  <option value="jiankun-zhuning-talk">阿琨 + 小宁子（父子双人）</option>
+                  <option value="jiankun">阿琨单人脱口秀</option>
+                </select>
+                <label>段数</label>
+                <input id="inpSegCount" type="number" min="4" max="16" value="8" style="width: 56px; margin-top: 0" />
+              </div>
+              <label class="toggle-row" style="padding: 4px 0">
+                <input id="chkRealTts" type="checkbox" checked />
+                <span>合成 Gemini 原生真声 WAV（自动缓存复用）</span>
+              </label>
+              <div class="btn-grid-2" style="margin-top: 6px">
+                <button id="btnProduceLive" class="btn primary">✨ 一键生成并播演</button>
+                <button id="btnProduceMock" class="btn ghost">⚡ 离线样例演练</button>
+              </div>
+            </div>
+
+            <div class="section-title">MasterTimeline 时间轴协议（可手动微调）</div>
             <textarea id="txtTimeline" class="json-box" spellcheck="false"></textarea>
             <div class="btn-grid-2" style="margin-top: 8px">
               <button id="btnRunTimeline" class="btn primary">▶ 播放时间轴</button>
@@ -222,7 +268,7 @@
               <button id="btnRecord" class="btn danger">● 开始录制 WebM</button>
             </div>
             <div id="exportHint" class="hint" style="margin-top: 8px">
-              导出内容自动包含边线「亦嘉光诚」水印与实时解说字幕条。
+              导出内容自动包含边线「亦嘉光诚」水印、实时解说字幕条及合成配语音轨。
             </div>
           </section>
         </div>

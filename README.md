@@ -75,10 +75,11 @@ await studio.playTimeline(masterTimeline);
 ## 当前阶段
 
 - [x] 初始 TypeScript 工程底座与统一时间轴协议
-- [x] 20 区语义坐标映射器（主客队镜像 + 防重叠）
+- [x] 20 区语义坐标映射器（主客队镜像 + 防重叠）与 6 大标准阵型引擎（`formations.ts`）
 - [x] 5 大语义机位 3D 摄像机姿态计算器
 - [x] TTS 字级时间戳两阶段水合器
 - [x] 可复用 3D 战术运镜演播台插件（`src/studio3d/`）与独立深色 GUI（`studio-app/`）
-- [ ] 总编导 Agent（LLM 生成结构化分镜 JSON）
-- [ ] TTS 接入与字级时间戳提取
-- [ ] 3D 演播台无头录片管线与 Remotion/FFmpeg 渲染合成
+- [x] 总编导 Agent（`showrunner.ts`）、阿琨/小宁子人设与 4 秒固定片头
+- [x] Gemini 原生 TTS 缓存配音管线（`src/voice/`）与演播台一键出片本地 API（`/api/produce`）
+- [ ] FFmpeg 9:16/16:9 自动化成片封装（含 BGM 闪避与片尾落版）
+- [ ] AI 剪辑 B-roll 检索与画中画合成

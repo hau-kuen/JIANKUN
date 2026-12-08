@@ -11,6 +11,7 @@ import type { StudioPlayer } from './types.js';
 
 export interface TimelineDispatchTarget {
   setCameraPreset(preset: CameraPreset, targetPoint?: Point, durationMs?: number): void;
+  setFormation(team: TeamSide, formation: string, durationMs?: number): void;
   movePlayer(playerId: string, to: Point, durationMs?: number): void;
   passBall(to: Point, durationMs?: number): void;
   setFocus(playerIds: string[]): void;
@@ -138,9 +139,13 @@ export class TimelineAdapter {
         break;
       }
 
-      case 'set_formation':
-        // 预留给后续标准阵型预设表调用
+      case 'set_formation': {
+        const team = (p.team as TeamSide) === 'away' ? 'away' : 'home';
+        const formation = typeof p.formation === 'string' ? p.formation : '4-3-3';
+        const duration = typeof p.duration_ms === 'number' ? p.duration_ms : 1100;
+        target.setFormation(team, formation, duration);
         break;
+      }
     }
   }
 

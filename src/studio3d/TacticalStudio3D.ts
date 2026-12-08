@@ -6,6 +6,7 @@ import { AnnotationLayer } from './annotationLayer.js';
 import { TimelineAdapter } from './timelineAdapter.js';
 import { StudioExporter } from './exporter.js';
 import { StudioAudioPlayer } from './audioPlayer.js';
+import { planFormationForTeam } from '../director/formations.js';
 import {
   getZoneLabelAt,
   worldToPitchPct,
@@ -217,6 +218,19 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
 
   public setBallPosition(pt: Point, visible = true): void {
     this.playerManager.setBallPosition(pt, visible);
+  }
+
+  /** 将指定球队一键丝滑切换至标准阵型（4-3-3 / 4-4-2 / 4-2-3-1 / 3-2-5 / 3-4-3 / 5-3-2） */
+  public setFormation(team: TeamSide, formation: string, durationMs = 1100): void {
+    const plan = planFormationForTeam(team, formation, this.playerManager.getAllPlayers());
+    for (const p of plan.createdPlayers) {
+      this.playerManager.addPlayer(p);
+    }
+    for (const m of plan.moves) {
+      this.playerManager.animateMove(m.playerId, m.to, durationMs);
+    }
+    this.annotationLayer.syncWithPlayers(this.playerManager.getAllPlayers());
+    this.options.onStateChange?.();
   }
 
   public setFocus(playerIds: string[]): void {
@@ -591,6 +605,8 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
     return {
       setCameraPreset: (preset: CameraPreset, pt?: Point, ms?: number) =>
         this.setCameraPreset(preset, pt, ms),
+      setFormation: (team: TeamSide, formation: string, ms?: number) =>
+        this.setFormation(team, formation, ms),
       movePlayer: (id: string, to: Point, ms?: number) =>
         this.playerManager.animateMove(id, to, ms),
       passBall: (to: Point, ms?: number) => this.playerManager.animateMove('__ball__', to, ms),
