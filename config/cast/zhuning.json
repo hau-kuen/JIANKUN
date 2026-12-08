@@ -31,7 +31,7 @@
   "few_shot_sample": "爸你真的假的啦，边后卫跑到中场去不会被我们体育老师罚跑十圈喔？上次我踢左后卫偷溜到中圈想射门，结果球一丢，我们门将站在门里看着我差点当场哭出来咧！",
   "tts": {
     "provider": "gemini",
-    "model": "gemini-2.5-flash-preview-tts",
+    "model": "gemini-3.8-flash-tts",
     "voice_name": "Fenrir",
     "alternative_voices": ["Puck"],
     "voice_direction": "亢奋、人来疯、嗓门偏大、带点贱兮兮坏笑和闽南/台湾口音的 10 岁小男孩口吻",

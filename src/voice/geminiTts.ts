@@ -92,7 +92,7 @@ export function buildPhraseTimestamps(text: string, totalDurationMs: number): Wo
 }
 
 /**
- * Gemini 原生 TTS 直连客户端（gemini-2.5-flash-preview-tts）
+ * Gemini 原生 TTS 直连客户端（gemini-3.8-flash-tts）
  * 自带基于内容 SHA-256 的本地 WAV 磁盘缓存，重复调试画面/运镜零重复消耗 Token
  */
 export class GeminiNativeTts implements TtsProvider {
@@ -101,7 +101,7 @@ export class GeminiNativeTts implements TtsProvider {
 
   constructor(options?: { model?: string; cacheDir?: string }) {
     this.defaultModel =
-      options?.model ?? process.env.GEMINI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts';
+      options?.model ?? process.env.GEMINI_TTS_MODEL ?? 'gemini-3.8-flash-tts';
     this.defaultCacheDir = options?.cacheDir ?? DEFAULT_CACHE_DIR;
   }
 
