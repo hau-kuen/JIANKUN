@@ -36,7 +36,7 @@ export async function voiceAndHydrateTimeline(
   let fallbackCount = 0;
   const voiceWarnings: string[] = [];
 
-  for (const seg of timeline.segments) {
+  const processSegment = async (seg: MasterTimeline['segments'][number]) => {
     const profile = cast[seg.dialogue.speaker_id];
     const voiceName =
       profile?.tts.voice_name ?? (seg.dialogue.speaker_id === 'zhuning' ? 'Fenrir' : 'Charon');
@@ -57,7 +57,7 @@ export async function voiceAndHydrateTimeline(
 
     if (options.dryRunEstimate) {
       applyEstimateFallback();
-      continue;
+      return;
     }
 
     try {
@@ -84,12 +84,23 @@ export async function voiceAndHydrateTimeline(
         word_timestamps: res.wordTimestamps,
       };
     } catch (err) {
-      // 免费层遇 429 限流时优雅降级该段为估算时长 + 浏览器兜底朗读，保留已成功合成的真声段
+      // 免费层遇 429/超时自动优雅降级为估算时长 + 浏览器兜底朗读，保留已成功合成的真声段
       fallbackCount++;
       voiceWarnings.push(`[${seg.segment_id}] TTS 降级: ${(err as Error).message.slice(0, 140)}`);
       applyEstimateFallback();
     }
-  }
+  };
+
+  // 使用 3 路并发池加速整期合成（阿琨 2.5 与小宁子 3.8-lite 走独立模型配额，互不阻塞）
+  const concurrency = options.dryRunEstimate ? timeline.segments.length : 3;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, timeline.segments.length) }, async () => {
+    while (cursor < timeline.segments.length) {
+      const idx = cursor++;
+      await processSegment(timeline.segments[idx]);
+    }
+  });
+  await Promise.all(workers);
 
   const hydrated = hydrateTimeline(timeline);
   return { timeline: hydrated, cacheHits, synthesized, fallbackCount, voiceWarnings };

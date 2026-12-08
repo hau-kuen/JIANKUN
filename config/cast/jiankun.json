@@ -34,10 +34,10 @@
   "few_shot_sample": "各位观众朋友大家好！哇塞，刚刚阿森纳这个边后卫突然往中路内收，你乍看之下还以为他在球场上迷路了咧，拜托一下，人家这可是青训营里天天练的中场人数优势套路啦！讲白一点，这就跟早高峰挤地铁抢座位一样，你全队都往前门挤，后门大敞开，人家一脚斜长传偷袭过来，你回头跑都来不及嘛！",
   "tts": {
     "provider": "gemini",
-    "model": "gemini-3.8-flash-tts",
+    "model": "gemini-2.5-flash-preview-tts",
     "voice_name": "Charon",
     "alternative_voices": ["Orus"],
-    "voice_direction": "Warm, deep, relaxed male voice with a natural Taiwanese and Minnan (Hokkien-influenced) Mandarin accent, conversational late-night sports talk show host cadence, laid-back and witty",
+    "voice_direction": "very deep, warm, laid-back baritone male podcast voice with a subtle natural Taiwanese and Minnan Mandarin accent, relaxed conversational sports commentary pacing and deadpan humor",
     "default_emotion": "engaged"
   }
 }

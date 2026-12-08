@@ -31,10 +31,10 @@
   "few_shot_sample": "爸你真的假的啦，边后卫跑到中场去不会被我们体育老师罚跑十圈喔？上次我踢左后卫偷溜到中圈想射门，结果球一丢，我们门将站在门里看着我差点当场哭出来咧！",
   "tts": {
     "provider": "gemini",
-    "model": "gemini-3.8-flash-tts",
+    "model": "gemini-3.8-flash-lite-tts",
     "voice_name": "Fenrir",
     "alternative_voices": ["Puck"],
-    "voice_direction": "Energetic, cheeky, playful 10-year-old boy voice with a natural Taiwanese and Minnan Mandarin accent, bright teasing tone like a mischievous kid bantering with his dad",
+    "voice_direction": "Bright, high-energy, cheeky mischievous 10-year-old boy voice with a natural Taiwanese and Minnan Mandarin accent; playful rising inflections, teasing smirk and light chuckles, lively quick cadence bantering with his dad",
     "default_emotion": "playful"
   }
 }

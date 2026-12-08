@@ -114,11 +114,24 @@ interface InteractionsTtsResponse {
   }>;
 }
 
+interface GenerateContentTtsResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        inlineData?: {
+          mimeType?: string;
+          data?: string;
+        };
+      }>;
+    };
+  }>;
+}
+
 /**
- * Gemini 原生 TTS 直连客户端（gemini-3.8-flash-tts / v1beta/interactions）
- * - 通过 speech_metadata.style 独立注入闽南/台湾腔与表演风格（绝不会把设定念出来）
- * - 主模型触发免费层 429 每日 10 次限额时，自动无缝降级到 gemini-3.8-flash-lite-tts
- * - 基于内容 SHA-256 本地 WAV 磁盘缓存，重复调试画面/运镜零重复消耗 Token
+ * Gemini 原生 TTS 直连客户端（双协议自适应：Gemini 2.5 Flash TTS + Gemini 3.8 Interactions TTS）
+ * - 阿琨默认走 gemini-2.5-flash-preview-tts (Charon) + 英文风格引导，100% 复现低沉松弛台湾/闽南播客男声且绝不朗读设定
+ * - 小宁子默认走 gemini-3.8-flash-lite-tts (Fenrir) + v1beta/interactions speech_metadata.style，复现 10 岁台湾腔熊孩子偷笑声线
+ * - 任一模型触发 429/503 自动回退候选链，并按内容 SHA-256 缓存本地 WAV 零重复消耗
  */
 export class GeminiNativeTts implements TtsProvider {
   private readonly defaultModel: string;
@@ -126,7 +139,7 @@ export class GeminiNativeTts implements TtsProvider {
 
   constructor(options?: { model?: string; cacheDir?: string }) {
     this.defaultModel =
-      options?.model ?? process.env.GEMINI_TTS_MODEL ?? 'gemini-3.8-flash-tts';
+      options?.model ?? process.env.GEMINI_TTS_MODEL ?? 'gemini-2.5-flash-preview-tts';
     this.defaultCacheDir = options?.cacheDir ?? DEFAULT_CACHE_DIR;
   }
 
@@ -139,7 +152,8 @@ export class GeminiNativeTts implements TtsProvider {
     const hash = createHash('sha256')
       .update(
         JSON.stringify({
-          v: 'interactions_style_v3',
+          v: 'dual_proto_calibrated_v4',
+          model: primaryModel,
           voice: input.voiceName,
           style,
           text: pureText,
@@ -169,67 +183,100 @@ export class GeminiNativeTts implements TtsProvider {
       throw new Error('缺少 GEMINI_API_KEY，无法调用 Gemini 原生 TTS');
     }
 
-    // 2. 调用 v1beta/interactions（支持 speech_metadata.style 精准控制闽南/台湾口音且绝不朗读设定）
-    const modelCandidates = Array.from(new Set([primaryModel, 'gemini-3.8-flash-lite-tts']));
+    // 2. 按模型协议自动路由，并在 429/503 时自动降级
+    const modelCandidates = Array.from(
+      new Set([primaryModel, 'gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts'])
+    );
     let audioDataB64 = '';
     let mimeType = 'audio/wav';
     let lastErr = '';
 
     for (const model of modelCandidates) {
-      const contentItem: Record<string, unknown> = {
-        type: 'text',
-        text: pureText,
-      };
-      if (style) {
-        contentItem.annotations = [
-          {
-            type: 'speech_metadata',
-            style,
-          },
-        ];
-      }
+      const isGemini25 = model.startsWith('gemini-2.5');
+      let resp: Response;
 
-      const resp = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/interactions',
-        {
-          method: 'POST',
-          headers: {
-            'x-goog-api-key': apiKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model,
-            input: [
-              {
-                type: 'user_input',
-                content: [contentItem],
-              },
-            ],
-            response_format: { type: 'audio' },
-            generation_config: {
-              speech_config: [{ voice: input.voiceName }],
-            },
-          }),
-        }
-      );
-
-      if (resp.ok) {
-        const data = (await resp.json()) as InteractionsTtsResponse;
-        for (const step of data.steps ?? []) {
-          const audioPart = step.content?.find((c) => c.type === 'audio' && c.data);
-          if (audioPart?.data) {
-            audioDataB64 = audioPart.data;
-            mimeType = audioPart.mime_type ?? 'audio/wav';
-            break;
+      try {
+        if (isGemini25) {
+          // Gemini 2.5 Flash TTS：支持英文 "Say in a ...: <text>" 指令控制，绝不朗读英文设定
+          const promptText = style ? `Say in a ${style}: ${pureText}` : pureText;
+          resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(75_000),
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: promptText }] }],
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: input.voiceName },
+                    },
+                  },
+                },
+              }),
+            }
+          );
+        } else {
+          // Gemini 3.8 TTS：走 v1beta/interactions + speech_metadata.style 独立注入风格
+          const contentItem: Record<string, unknown> = {
+            type: 'text',
+            text: pureText,
+          };
+          if (style) {
+            contentItem.annotations = [{ type: 'speech_metadata', style }];
           }
+          resp = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/interactions',
+            {
+              method: 'POST',
+              headers: {
+                'x-goog-api-key': apiKey,
+                'Content-Type': 'application/json',
+              },
+              signal: AbortSignal.timeout(45_000),
+              body: JSON.stringify({
+                model,
+                input: [{ type: 'user_input', content: [contentItem] }],
+                response_format: { type: 'audio' },
+                generation_config: { speech_config: [{ voice: input.voiceName }] },
+              }),
+            }
+          );
         }
-        if (audioDataB64) break;
-        lastErr = `Gemini Interactions TTS (${model}) 响应未包含音频数据`;
+      } catch (err) {
+        lastErr = `Gemini TTS (${model}) 请求异常/超时: ${(err as Error).message}`;
         continue;
       }
 
-      lastErr = `Gemini Interactions TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 300)}`;
-      // 429/503 自动切换至下一个候选模型（如 flash-lite-tts）
+      if (resp.ok) {
+        if (isGemini25) {
+          const data = (await resp.json()) as GenerateContentTtsResponse;
+          const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+          if (part?.inlineData?.data) {
+            audioDataB64 = part.inlineData.data;
+            mimeType = part.inlineData.mimeType ?? 'audio/L16;codec=pcm;rate=24000';
+            break;
+          }
+          lastErr = `Gemini 2.5 TTS (${model}) 响应未包含音频数据`;
+        } else {
+          const data = (await resp.json()) as InteractionsTtsResponse;
+          for (const step of data.steps ?? []) {
+            const audioPart = step.content?.find((c) => c.type === 'audio' && c.data);
+            if (audioPart?.data) {
+              audioDataB64 = audioPart.data;
+              mimeType = audioPart.mime_type ?? 'audio/wav';
+              break;
+            }
+          }
+          if (audioDataB64) break;
+          lastErr = `Gemini Interactions TTS (${model}) 响应未包含音频数据`;
+        }
+        continue;
+      }
+
+      lastErr = `Gemini TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 260)}`;
       if (resp.status === 429 || resp.status === 503 || resp.status === 404) {
         continue;
       }

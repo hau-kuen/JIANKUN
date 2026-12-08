@@ -50,8 +50,60 @@ const THEME_PALETTES: Record<
 
 const TEX_W = 2048;
 const TEX_H = 1326;
-const CHANNEL_SPLITS_20 = [0, 0.18, 0.37, 0.63, 0.82, 1];
-const DEPTH_SPLITS_20 = [0, 0.25, 0.5, 0.75, 1];
+
+// 瓜迪奥拉（Pep Guardiola）经典 20 区精确几何划分（105m × 68m 标准球场，进攻方向左 -> 右）
+// 严格对齐 FIFA 大小禁区线：
+// 左端禁区排：1（上边）、2（本方大禁区）、3（下边）
+// 左半场：上边路 4/5、左肋 6、中路 7、右肋 8、下边路 9/10
+// 右半场：上边路 11/12、左肋 13、中路黄金 14 区、右肋 15、下边路 16/17
+// 右端禁区排：18（上边）、20（对方大禁区）、19（下边）
+const G20_X1 = 16.5 / PITCH_LENGTH_M; // 左大禁区线 (16.5m)
+const G20_X2 = (16.5 + PITCH_LENGTH_M / 2) / 2 / PITCH_LENGTH_M; // 左半场边路中点 (34.5m)
+const G20_X3 = 0.5; // 中线 (52.5m)
+const G20_X4 = (PITCH_LENGTH_M / 2 + (PITCH_LENGTH_M - 16.5)) / 2 / PITCH_LENGTH_M; // 右半场边路中点 (70.5m)
+const G20_X5 = (PITCH_LENGTH_M - 16.5) / PITCH_LENGTH_M; // 右大禁区线 (88.5m)
+
+const G20_Y1 = (PITCH_WIDTH_M - 40.32) / 2 / PITCH_WIDTH_M; // 大禁区上边线延伸 (13.84m / 68m ≈ 0.2035)
+const G20_Y2 = (PITCH_WIDTH_M - 18.32) / 2 / PITCH_WIDTH_M; // 小禁区上边线延伸 (24.84m / 68m ≈ 0.3653)
+const G20_Y3 = 1 - G20_Y2; // 小禁区下边线延伸 (≈ 0.6347)
+const G20_Y4 = 1 - G20_Y1; // 大禁区下边线延伸 (≈ 0.7965)
+
+interface GuardiolaZoneRect {
+  key: string;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  /** 上下镜像对称且任意相邻两区零撞色的三色草坪编号 */
+  toneIdx: 0 | 1 | 2;
+}
+
+const GUARDIOLA_20_ZONES: readonly GuardiolaZoneRect[] = [
+  // 左端（本方禁区深度 0 -> 16.5m）：1、2（本方大禁区）、3
+  { key: '1', x0: 0, x1: G20_X1, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '2', x0: 0, x1: G20_X1, y0: G20_Y1, y1: G20_Y4, toneIdx: 1 },
+  { key: '3', x0: 0, x1: G20_X1, y0: G20_Y4, y1: 1, toneIdx: 0 },
+  // 左半场（16.5m -> 52.5m）：上边路 4/5、左肋 6、中路 7、右肋 8、下边路 9/10
+  { key: '4', x0: G20_X1, x1: G20_X2, y0: 0, y1: G20_Y1, toneIdx: 1 },
+  { key: '5', x0: G20_X2, x1: G20_X3, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '6', x0: G20_X1, x1: G20_X3, y0: G20_Y1, y1: G20_Y2, toneIdx: 2 },
+  { key: '7', x0: G20_X1, x1: G20_X3, y0: G20_Y2, y1: G20_Y3, toneIdx: 0 },
+  { key: '8', x0: G20_X1, x1: G20_X3, y0: G20_Y3, y1: G20_Y4, toneIdx: 2 },
+  { key: '9', x0: G20_X1, x1: G20_X2, y0: G20_Y4, y1: 1, toneIdx: 1 },
+  { key: '10', x0: G20_X2, x1: G20_X3, y0: G20_Y4, y1: 1, toneIdx: 0 },
+  // 右半场（52.5m -> 88.5m）：上边路 11/12、左肋 13、中路黄金 14 区、右肋 15、下边路 16/17
+  { key: '11', x0: G20_X3, x1: G20_X4, y0: 0, y1: G20_Y1, toneIdx: 2 },
+  { key: '12', x0: G20_X4, x1: G20_X5, y0: 0, y1: G20_Y1, toneIdx: 1 },
+  { key: '13', x0: G20_X3, x1: G20_X5, y0: G20_Y1, y1: G20_Y2, toneIdx: 0 },
+  { key: '14', x0: G20_X3, x1: G20_X5, y0: G20_Y2, y1: G20_Y3, toneIdx: 1 },
+  { key: '15', x0: G20_X3, x1: G20_X5, y0: G20_Y3, y1: G20_Y4, toneIdx: 0 },
+  { key: '16', x0: G20_X3, x1: G20_X4, y0: G20_Y4, y1: 1, toneIdx: 2 },
+  { key: '17', x0: G20_X4, x1: G20_X5, y0: G20_Y4, y1: 1, toneIdx: 1 },
+  // 右端（对方禁区深度 88.5m -> 105m）：18（上边）、20（对方大禁区）、19（下边）
+  { key: '18', x0: G20_X5, x1: 1, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '20', x0: G20_X5, x1: 1, y0: G20_Y1, y1: G20_Y4, toneIdx: 2 },
+  { key: '19', x0: G20_X5, x1: 1, y0: G20_Y4, y1: 1, toneIdx: 0 },
+];
 
 export class PitchBuilder {
   public readonly group = new THREE.Group();
@@ -156,13 +208,14 @@ export class PitchBuilder {
       this.config.highlightedZones = [];
     } else if (this.config.zoneSystem === '20-zone') {
       if (preset === 'half_spaces') {
-        // LHS (第2列) & RHS (第4列) 跨 4 纵深
-        this.config.highlightedZones = ['2', '4', '7', '9', '12', '14', '17', '19'];
+        // 瓜迪奥拉 20 区四块标志性半空间（本方半场 6/8 + 进攻半场 13/15）
+        this.config.highlightedZones = ['6', '8', '13', '15'];
       } else if (preset === 'central_corridor') {
-        this.config.highlightedZones = ['3', '8', '13', '18'];
+        // 门到门中轴走廊（本方禁区 2 + 后场中路 7 + 黄金 14 区 + 对方禁区 20）
+        this.config.highlightedZones = ['2', '7', '14', '20'];
       } else if (preset === 'zone_14') {
-        // 20区下对应大禁区弧顶核心（第3-4纵深中路）
-        this.config.highlightedZones = ['13', '18'];
+        // 进攻半场大禁区弧顶核心：14 区
+        this.config.highlightedZones = ['14'];
       }
     } else {
       // 18-zone: 6 排 × 3 列（1..18）
@@ -184,14 +237,12 @@ export class PitchBuilder {
       const row = Math.min(2, Math.max(0, Math.floor((yPct / 100) * 3)));
       return String(col * 3 + row + 1);
     }
-    const dIdx = Math.min(3, Math.max(0, Math.floor((xPct / 100) * 4)));
-    let cIdx = 2;
-    if (yPct < 18) cIdx = 0;
-    else if (yPct < 37) cIdx = 1;
-    else if (yPct < 63) cIdx = 2;
-    else if (yPct < 82) cIdx = 3;
-    else cIdx = 4;
-    return String(dIdx * 5 + cIdx + 1);
+    const nx = Math.min(0.9999, Math.max(0, xPct / 100));
+    const ny = Math.min(0.9999, Math.max(0, yPct / 100));
+    const found = GUARDIOLA_20_ZONES.find(
+      (z) => nx >= z.x0 && nx <= z.x1 && ny >= z.y0 && ny <= z.y1
+    );
+    return found?.key ?? '14';
   }
 
   private redrawPitchTexture(): void {
@@ -226,38 +277,44 @@ export class PitchBuilder {
     ctx: CanvasRenderingContext2D,
     pal: (typeof THEME_PALETTES)[PitchTheme]
   ): void {
-    for (let d = 0; d < 4; d++) {
-      const x0 = DEPTH_SPLITS_20[d] * TEX_W;
-      const w = (DEPTH_SPLITS_20[d + 1] - DEPTH_SPLITS_20[d]) * TEX_W;
-      for (let c = 0; c < 5; c++) {
-        const y0 = CHANNEL_SPLITS_20[c] * TEX_H;
-        const h = (CHANNEL_SPLITS_20[c + 1] - CHANNEL_SPLITS_20[c]) * TEX_H;
-        const zoneKey = String(d * 5 + c + 1);
+    for (const zone of GUARDIOLA_20_ZONES) {
+      const x0 = zone.x0 * TEX_W;
+      const w = (zone.x1 - zone.x0) * TEX_W;
+      const y0 = zone.y0 * TEX_H;
+      const h = (zone.y1 - zone.y0) * TEX_H;
+      const zoneKey = zone.key;
 
-        // 三色对称条纹：半空间微亮层次 + 棋盘深浅
-        const toneIdx = (d + (c === 1 || c === 3 ? 2 : c === 2 ? 1 : 0)) % 3;
-        ctx.fillStyle = pal.stripes[toneIdx];
-        ctx.fillRect(x0, y0, w + 1, h + 1);
+      // 瓜迪奥拉 20 区三色对称草坪（无网格白线、相邻零撞色）
+      ctx.fillStyle = pal.stripes[zone.toneIdx];
+      ctx.fillRect(x0, y0, w + 1, h + 1);
 
-        if (this.config.highlightedZones.includes(zoneKey)) {
-          ctx.fillStyle = pal.highlightFill;
-          ctx.fillRect(x0, y0, w, h);
-          ctx.strokeStyle = pal.highlightEdge;
-          ctx.lineWidth = 4;
-          ctx.strokeRect(x0 + 3, y0 + 3, w - 6, h - 6);
-        }
+      if (this.config.highlightedZones.includes(zoneKey)) {
+        ctx.fillStyle = pal.highlightFill;
+        ctx.fillRect(x0, y0, w, h);
+        ctx.strokeStyle = pal.highlightEdge;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(x0 + 3, y0 + 3, w - 6, h - 6);
+      }
 
-        // 渐隐压印数字
-        if (this.config.zoneNumberOpacity > 0.01) {
-          ctx.save();
-          ctx.globalAlpha = this.config.zoneNumberOpacity;
-          ctx.fillStyle = pal.numberColor;
-          ctx.font = '700 72px "Segoe UI", system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(zoneKey, x0 + w / 2, y0 + h / 2);
-          ctx.restore();
-        }
+      // 渐隐压印数字（2/20 在大小禁区之间视觉居中，避开点球点与小禁区线）
+      if (this.config.zoneNumberOpacity > 0.01) {
+        ctx.save();
+        const isZ14 = zoneKey === '14';
+        ctx.globalAlpha = isZ14
+          ? Math.min(0.75, this.config.zoneNumberOpacity * 1.35)
+          : this.config.zoneNumberOpacity;
+        ctx.fillStyle = pal.numberColor;
+        ctx.font = `${isZ14 ? '800 84px' : '700 74px'} "Segoe UI", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const labelX =
+          zoneKey === '2'
+            ? x0 + w * 0.56
+            : zoneKey === '20'
+              ? x0 + w * 0.44
+              : x0 + w / 2;
+        ctx.fillText(zoneKey, labelX, y0 + h / 2);
+        ctx.restore();
       }
     }
   }
@@ -314,17 +371,40 @@ export class PitchBuilder {
     ctx.setLineDash([16, 16]);
 
     if (this.config.zoneSystem === '20-zone') {
-      for (let i = 1; i < CHANNEL_SPLITS_20.length - 1; i++) {
-        const y = CHANNEL_SPLITS_20[i] * TEX_H;
+      // 瓜迪奥拉 20 区精确参考虚线（严格对齐大小禁区延伸线）：
+      // 1) 大禁区上下边线在两大禁区之间延伸（边路与肋部分界）
+      for (const yNorm of [G20_Y1, G20_Y4]) {
+        const y = yNorm * TEX_H;
         ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(TEX_W, y);
+        ctx.moveTo(G20_X1 * TEX_W, y);
+        ctx.lineTo(G20_X5 * TEX_W, y);
         ctx.stroke();
       }
-      for (let i = 1; i < DEPTH_SPLITS_20.length - 1; i++) {
-        const x = DEPTH_SPLITS_20[i] * TEX_W;
+      // 2) 小禁区上下边线在两大禁区之间延伸（划分 6/7/8 与 13/14/15）
+      for (const yNorm of [G20_Y2, G20_Y3]) {
+        const y = yNorm * TEX_H;
+        ctx.beginPath();
+        ctx.moveTo(G20_X1 * TEX_W, y);
+        ctx.lineTo(G20_X5 * TEX_W, y);
+        ctx.stroke();
+      }
+      // 3) 两大禁区线向边路延伸的短虚线（划分 1/4、3/9、12/18、17/19）
+      for (const xNorm of [G20_X1, G20_X5]) {
+        const x = xNorm * TEX_W;
         ctx.beginPath();
         ctx.moveTo(x, 0);
+        ctx.lineTo(x, G20_Y1 * TEX_H);
+        ctx.moveTo(x, G20_Y4 * TEX_H);
+        ctx.lineTo(x, TEX_H);
+        ctx.stroke();
+      }
+      // 4) 半场边路中点垂直短虚线（划分 4/5、9/10、11/12、16/17）
+      for (const xNorm of [G20_X2, G20_X4]) {
+        const x = xNorm * TEX_W;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, G20_Y1 * TEX_H);
+        ctx.moveTo(x, G20_Y4 * TEX_H);
         ctx.lineTo(x, TEX_H);
         ctx.stroke();
       }
