@@ -21,6 +21,8 @@ export interface TimelineDispatchTarget {
   clearAnnotations(): void;
   setSubtitle(speaker: string, text: string, speaking: boolean): void;
   clearSubtitle(): void;
+  playSegmentAudio?(speaker: string, text: string, audioUrl?: string): void;
+  stopAudio?(): void;
   getPlayers(): StudioPlayer[];
 }
 
@@ -155,9 +157,14 @@ export class TimelineAdapter {
         const endMs = seg.audio.abs_end_ms ?? startMs + 3000;
         maxEndMs = Math.max(maxEndMs, endMs);
 
-        // 字幕条同步
+        // 字幕条与解说音频同步
         this.schedule(startMs, () => {
           target.setSubtitle(seg.dialogue.speaker_id, seg.dialogue.text, true);
+          target.playSegmentAudio?.(
+            seg.dialogue.speaker_id,
+            seg.dialogue.text,
+            seg.audio.file_path
+          );
         });
 
         for (const cue of seg.tactics_cues) {

@@ -51,10 +51,11 @@ JIANKUN/
 
 ```bash
 npm install
-npm run typecheck      # 全工程 TypeScript 类型检查
-npm run dev            # 运行时间轴水合与坐标映射 CLI 验证
-npm run studio         # 启动 3D 战术运镜演播台（本地 GUI，默认 http://localhost:5173）
-npm run studio:build   # 打包独立演播台静态包到 dist-studio/
+npm run typecheck                                # 全工程 TypeScript 类型检查
+npm run dev                                      # 跑通 编导草案 -> 配音定标水合 -> 坐标/机位 全闭环
+npm run script:gen -- "什么是高位逼抢和越位陷阱" --mock  # 生成 jiankun+zhuning 父子剧本草案（去掉 --mock 则调用 .env 中大模型 API）
+npm run studio                                   # 启动 3D 战术运镜演播台（本地 GUI，默认 http://localhost:5173）
+npm run studio:build                             # 打包独立演播台静态包到 dist-studio/
 ```
 
 ## 插件复用方式

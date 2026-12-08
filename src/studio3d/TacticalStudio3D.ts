@@ -5,6 +5,7 @@ import { CameraRig } from './cameraRig.js';
 import { AnnotationLayer } from './annotationLayer.js';
 import { TimelineAdapter } from './timelineAdapter.js';
 import { StudioExporter } from './exporter.js';
+import { StudioAudioPlayer } from './audioPlayer.js';
 import {
   getZoneLabelAt,
   worldToPitchPct,
@@ -39,6 +40,7 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
   private annotationLayer: AnnotationLayer;
   private timelineAdapter = new TimelineAdapter();
   private exporter = new StudioExporter();
+  private audioPlayer = new StudioAudioPlayer();
 
   private rafId: number | null = null;
   private raycaster = new THREE.Raycaster();
@@ -135,6 +137,7 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
 
   public destroy(): void {
     this.timelineAdapter.stop();
+    this.audioPlayer.dispose();
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
     this.rafId = null;
     this.resizeObserver?.disconnect();
@@ -346,6 +349,7 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
 
   public stopTimeline(): void {
     this.timelineAdapter.stop();
+    this.audioPlayer.stop();
     this.subtitle = { visible: false, speaker: '', text: '', speaking: false };
     this.options.onStateChange?.();
   }
@@ -367,7 +371,8 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
 
   public startRecording(audioStream?: MediaStream): void {
     if (!this.renderer) throw new Error('Studio not mounted');
-    this.exporter.startRecording(this.renderer.domElement, this.subtitle, audioStream);
+    const stream = audioStream ?? this.audioPlayer.getAudioStream();
+    this.exporter.startRecording(this.renderer.domElement, this.subtitle, stream);
     this.options.onStateChange?.();
   }
 
@@ -607,6 +612,10 @@ export class TacticalStudio3D implements TacticalStudioPlugin {
       setSubtitle: (speaker: string, text: string, speaking: boolean) =>
         this.setSubtitle(speaker, text, speaking),
       clearSubtitle: () => this.setSubtitle('', '', false),
+      playSegmentAudio: (speaker: string, text: string, audioUrl?: string) => {
+        void this.audioPlayer.playSegment(speaker, text, audioUrl);
+      },
+      stopAudio: () => this.audioPlayer.stop(),
       getPlayers: () => this.getPlayers(),
     };
   }

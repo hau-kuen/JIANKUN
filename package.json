@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/pipeline/index.ts",
+    "script:gen": "tsx src/pipeline/showrunner.ts",
     "studio": "vite",
     "studio:build": "vite build",
     "studio:preview": "vite preview",
