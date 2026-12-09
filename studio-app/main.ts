@@ -318,7 +318,11 @@ const btnDirectProduce = $<HTMLButtonElement>('btnDirectProduce');
 const btnProduceLive = $<HTMLButtonElement>('btnProduceLive');
 const btnProduceMock = $<HTMLButtonElement>('btnProduceMock');
 
-// 模型设置面板控件
+// 模型设置抽屉与控件
+const btnToggleModelDrawer = $<HTMLButtonElement>('btnToggleModelDrawer');
+const modelDrawer = $<HTMLDivElement>('modelDrawer');
+const modelPillDot = $<HTMLSpanElement>('modelPillDot');
+const modelPillText = $<HTMLSpanElement>('modelPillText');
 const cfgShortTag = $<HTMLSpanElement>('cfgShortTag');
 const selLlmPreset = $<HTMLSelectElement>('selLlmPreset');
 const inpLlmKey = $<HTMLInputElement>('inpLlmKey');
@@ -332,6 +336,11 @@ const inpProxy = $<HTMLInputElement>('inpProxy');
 const btnSaveCfg = $<HTMLButtonElement>('btnSaveCfg');
 const btnTestCfg = $<HTMLButtonElement>('btnTestCfg');
 const cfgFeedback = $<HTMLDivElement>('cfgFeedback');
+
+btnToggleModelDrawer.addEventListener('click', () => {
+  const isNowOpen = !modelDrawer.classList.toggle('hidden');
+  btnToggleModelDrawer.classList.toggle('open', isNowOpen);
+});
 
 interface PresetMeta {
   id: string;
@@ -395,6 +404,21 @@ async function loadStudioConfig(): Promise<void> {
       ? `（已就绪 ${cfg.geminiKeyMasked}）`
       : '（未填，将用浏览器兜底）';
     cfgShortTag.textContent = `${cfg.preset.toUpperCase()} · ${cfg.model}`;
+    const presetShort =
+      cfg.preset === 'deepseek'
+        ? 'DeepSeek'
+        : cfg.preset === 'gemini'
+          ? 'Gemini'
+          : cfg.preset === 'qwen'
+            ? 'Qwen'
+            : cfg.preset.toUpperCase();
+    modelPillText.textContent = `⚙️ ${presetShort}`;
+    modelPillDot.classList.toggle('ready', cfg.readyForLiveShowrunner);
+
+    if (!cfg.readyForLiveShowrunner) {
+      modelDrawer.classList.remove('hidden');
+      btnToggleModelDrawer.classList.add('open');
+    }
 
     if (cfg.readyForLiveShowrunner && cfg.readyForGeminiTts) {
       apiBadge.className = 'status-pill ready';
@@ -408,8 +432,10 @@ async function loadStudioConfig(): Promise<void> {
     }
   } catch {
     apiBadge.className = 'status-pill';
-    apiBadge.textContent = '○ 静态预览模式（运行 npm run studio 可启用本地出片与模型面板）';
+    apiBadge.textContent = '○ 静态预览模式（双击「启动演播台.bat」启用本地服务）';
     cfgShortTag.textContent = '离线';
+    modelPillText.textContent = '⚙️ 离线';
+    modelPillDot.classList.remove('ready');
   }
 }
 

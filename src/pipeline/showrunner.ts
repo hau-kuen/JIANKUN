@@ -1679,7 +1679,11 @@ export async function directScriptToTimeline(
 3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}
 4. 可用 tactics_cues.action 规范：
    ${JSON.stringify(DIRECTOR_TOOL_SPEC, null, 2)}
-5. 视觉节奏：每 1~2 段至少安排 1 次机位切换（set_camera）+ 球员跑位/传球/箭头/20区高亮；尽量用 word_anchor，且 match_text 必须是该段 dialogue.text 里原样出现的 2~5 字短词！
+5. 视觉与构图红线：
+   - **严禁每段空镜头**：每段至少安排 1~2 个战术动作（切机位、球员跑位、传球、箭头、瓜迪奥拉 20 区高亮或阵型切换），避免画面僵死。
+   - **默认中全景构图，绝不贴脸出画**：优先使用 broadcast_main / top_down_2d / behind_goal_high / tactical_orbit 展现多人联动与空间结构，慎用 player_vision_ots。
+   - **标准球员代号**：主队优先用 HOME_GK, HOME_LB, HOME_LCB, HOME_RCB, HOME_RB, HOME_DM1, HOME_DM2, HOME_AM, HOME_LW, HOME_RW, HOME_CF；客队用 AWAY_GK, AWAY_LB, AWAY_CB1, AWAY_CB2, AWAY_RB, AWAY_DM, AWAY_CM, AWAY_AM, AWAY_LW, AWAY_RW, AWAY_CF。
+   - 尽量用 word_anchor，且 match_text 必须是该段 dialogue.text 里原样出现的 2~5 字短词！
 6. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。`;
 
   const directorUser = `节目主题：${req.topic}
