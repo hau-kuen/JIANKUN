@@ -282,6 +282,7 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 export function studioApiPlugin(projectRoot: string): Plugin {
   const audioCacheDir = resolve(projectRoot, 'out/audio-cache');
   const scriptsOutDir = resolve(projectRoot, 'out/scripts');
+  const draftsOutDir = resolve(projectRoot, 'out/drafts');
 
   return {
     name: 'jiankun-studio-local-api',
@@ -429,7 +430,16 @@ export function studioApiPlugin(projectRoot: string): Plugin {
               polish: body.polish ?? true,
               mock: useMock,
             });
-            sendJson(res, 200, { ok: true, ...draft });
+            // 自动留档纯文本草稿到 out/drafts/，防止刷新网页丢失
+            await mkdir(draftsOutDir, { recursive: true });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            const draftFile = resolve(draftsOutDir, `draft_${stamp}.txt`);
+            await writeFile(
+              draftFile,
+              `标题：${draft.title}\n选题：${topic}\n\n${draft.scriptText}\n`,
+              'utf-8'
+            );
+            sendJson(res, 200, { ok: true, ...draft, savedDraftPath: draftFile });
           } catch (err) {
             sendJson(res, 500, { ok: false, error: (err as Error).message });
           }

@@ -197,8 +197,10 @@ export class GeminiNativeTts implements TtsProvider {
 
       try {
         if (isGemini25) {
-          // Gemini 2.5 Flash TTS：支持英文 "Say in a ...: <text>" 指令控制，绝不朗读英文设定
-          const promptText = style ? `Say in a ${style}: ${pureText}` : pureText;
+          // Gemini 2.5 Flash TTS：明确要求 verbatim 朗读，避免短句/问句触发 400 "Model tried to generate text"
+          const promptText = style
+            ? `Read the following Chinese transcript aloud verbatim in a ${style}: ${pureText}`
+            : `Read the following Chinese transcript aloud verbatim: ${pureText}`;
           resp = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
@@ -276,8 +278,14 @@ export class GeminiNativeTts implements TtsProvider {
         continue;
       }
 
-      lastErr = `Gemini TTS (${model}) 请求失败 (${resp.status}): ${(await resp.text()).slice(0, 260)}`;
-      if (resp.status === 429 || resp.status === 503 || resp.status === 404) {
+      const errBody = (await resp.text()).slice(0, 260);
+      lastErr = `Gemini TTS (${model}) 请求失败 (${resp.status}): ${errBody}`;
+      if (
+        resp.status === 429 ||
+        resp.status === 503 ||
+        resp.status === 404 ||
+        (resp.status === 400 && errBody.includes('Model tried to generate text'))
+      ) {
         continue;
       }
       throw new Error(lastErr);

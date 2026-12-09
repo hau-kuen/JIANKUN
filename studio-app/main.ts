@@ -369,6 +369,47 @@ interface SafeConfigSnapshot {
 let loadedPresets: PresetMeta[] = [];
 let currentDraftTitle = '';
 
+const DRAFT_STORAGE_KEY = 'jiankun_studio_last_script_draft_v1';
+const TOPIC_STORAGE_KEY = 'jiankun_studio_last_topic_v1';
+
+// 自动恢复上次未播完/手改过的口播草稿，刷新网页永不丢稿
+try {
+  const savedDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+  if (savedDraft) txtScriptDraft.value = savedDraft;
+  const savedTopic = localStorage.getItem(TOPIC_STORAGE_KEY);
+  if (savedTopic) inpTopic.value = savedTopic;
+} catch {
+  // 忽略隐私模式存储限制
+}
+
+txtScriptDraft.addEventListener('input', () => {
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, txtScriptDraft.value);
+  } catch {
+    // ignore
+  }
+});
+
+inpTopic.addEventListener('input', () => {
+  try {
+    localStorage.setItem(TOPIC_STORAGE_KEY, inpTopic.value);
+  } catch {
+    // ignore
+  }
+});
+
+function formatVoiceWarningTip(warnings?: string[], fallbackCount?: number): string {
+  if (!fallbackCount || fallbackCount <= 0) return '';
+  const joined = (warnings ?? []).join(' ');
+  if (joined.includes('location is not supported')) {
+    return ` ⚠️ ${fallbackCount}段配音被地区拦截（请把 Clash 节点切到日本/新加坡/美国）`;
+  }
+  if (joined.includes('429') || joined.includes('quota') || joined.includes('RESOURCE_EXHAUSTED')) {
+    return ` ⚠️ ${fallbackCount}段触发免费层日限额(429)已自动兜底，绑定付费结算可解除`;
+  }
+  return ` ⚠️ ${fallbackCount}段配音异常已切浏览器兜底`;
+}
+
 txtTimeline.value = JSON.stringify(DEMO_MASTER_TIMELINE, null, 2);
 
 function applyPresetUi(presetId: string, overwriteFields: boolean): void {
@@ -541,7 +582,13 @@ async function runGenerateDraft(forceMock: boolean): Promise<void> {
     }
     currentDraftTitle = data.title ?? '';
     txtScriptDraft.value = data.scriptText;
-    hudStatus.textContent = `口播稿已就绪 [${data.providerUsed}/${data.modelUsed}${data.polished ? ' · 已去AI味润色' : ''}] — 你可以直接改字，满意后点「第 2 步」开拍`;
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, data.scriptText);
+      localStorage.setItem(TOPIC_STORAGE_KEY, topic);
+    } catch {
+      // ignore
+    }
+    hudStatus.textContent = `口播稿已自动存档 [${data.providerUsed}/${data.modelUsed}${data.polished ? ' · 已去AI味润色' : ''}] — 可直接改字，满意后点「拍成 3D 并开播」`;
   } catch (err) {
     hudStatus.textContent = `写稿失败：${(err as Error).message}`;
   } finally {
@@ -576,11 +623,13 @@ async function runDirectAndProduce(forceMock: boolean): Promise<void> {
       ok: boolean;
       error?: string;
       timeline?: MasterTimeline;
+      warnings?: string[];
       providerUsed?: string;
       modelUsed?: string;
       voiceMode?: string;
       cacheHits?: number;
       synthesized?: number;
+      fallbackCount?: number;
     };
     if (!resp.ok || !data.ok || !data.timeline) {
       throw new Error(data.error || `HTTP ${resp.status}`);
@@ -590,7 +639,8 @@ async function runDirectAndProduce(forceMock: boolean): Promise<void> {
       data.voiceMode === 'gemini-tts'
         ? `原声WAV(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
         : '浏览器语音试听';
-    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]，开始有声播演...`;
+    const warnTip = formatVoiceWarningTip(data.warnings, data.fallbackCount);
+    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]${warnTip}`;
     await studio.playTimeline(data.timeline);
     hudStatus.textContent = `播演完成：${data.timeline.meta.title}`;
   } catch (err) {
@@ -630,24 +680,34 @@ async function runProduce(forceMock: boolean): Promise<void> {
       error?: string;
       timeline?: MasterTimeline;
       scriptText?: string;
+      warnings?: string[];
       providerUsed?: string;
       modelUsed?: string;
       voiceMode?: string;
       cacheHits?: number;
       synthesized?: number;
+      fallbackCount?: number;
     };
 
     if (!resp.ok || !data.ok || !data.timeline) {
       throw new Error(data.error || `HTTP ${resp.status}`);
     }
 
-    if (data.scriptText) txtScriptDraft.value = data.scriptText;
+    if (data.scriptText) {
+      txtScriptDraft.value = data.scriptText;
+      try {
+        localStorage.setItem(DRAFT_STORAGE_KEY, data.scriptText);
+      } catch {
+        // ignore
+      }
+    }
     txtTimeline.value = JSON.stringify(data.timeline, null, 2);
     const voiceSummary =
       data.voiceMode === 'gemini-tts'
         ? `原声WAV(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
         : '浏览器语音试听';
-    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]，开始有声播演...`;
+    const warnTip = formatVoiceWarningTip(data.warnings, data.fallbackCount);
+    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]${warnTip}`;
     await studio.playTimeline(data.timeline);
     hudStatus.textContent = `播演完成：${data.timeline.meta.title}`;
   } catch (err) {
