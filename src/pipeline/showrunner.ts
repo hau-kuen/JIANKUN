@@ -464,25 +464,91 @@ function cleanSpokenText(text: string): string {
 }
 
 function normalizeTriggerRaw(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    const s = raw.trim().toLowerCase();
+    if (s === 'seg_ratio' || s === 'ratio' || s === 'segment_ratio') {
+      return { type: 'seg_ratio', ratio: 0.35, offset_ms: 0, resolved_abs_ms: null };
+    }
+    return { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null };
+  }
+
   const t = (raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {}) as Record<
     string,
     unknown
   >;
-  const rawType = String(t.type ?? 'seg_start').toLowerCase();
-  if (rawType === 'segment_start' || rawType === 'start') t.type = 'seg_start';
-  else if (rawType === 'segment_ratio' || rawType === 'ratio') t.type = 'seg_ratio';
-  else if (rawType === 'word' || rawType === 'keyword' || rawType === 'word_anchor') {
+
+  // 兼容模型把 word_anchor 直接当成键名（如 { word_anchor: "越位" }）
+  if (typeof t.word_anchor === 'string' && t.word_anchor.trim()) {
+    t.match_text = t.word_anchor.trim();
     t.type = 'word_anchor';
-  } else if (rawType !== 'seg_start' && rawType !== 'seg_ratio') {
+    delete t.word_anchor;
+  }
+
+  const rawType = typeof t.type === 'string' ? t.type.trim().toLowerCase() : '';
+  if (
+    rawType === 'word' ||
+    rawType === 'keyword' ||
+    rawType === 'word_anchor' ||
+    (!rawType && typeof t.match_text === 'string' && t.match_text.trim().length > 0)
+  ) {
+    t.type = 'word_anchor';
+  } else if (
+    rawType === 'seg_ratio' ||
+    rawType === 'segment_ratio' ||
+    rawType === 'ratio' ||
+    (!rawType && typeof t.ratio === 'number' && !Number.isNaN(t.ratio))
+  ) {
+    t.type = 'seg_ratio';
+  } else {
     t.type = 'seg_start';
   }
 
-  if (t.match_text == null || typeof t.match_text !== 'string') delete t.match_text;
-  if (typeof t.ratio !== 'number' || Number.isNaN(t.ratio)) delete t.ratio;
-  if (typeof t.offset_ms !== 'number' || Number.isNaN(t.offset_ms)) delete t.offset_ms;
-  else t.offset_ms = Math.round(t.offset_ms);
+  if (t.match_text == null || typeof t.match_text !== 'string' || !t.match_text.trim()) {
+    delete t.match_text;
+    if (t.type === 'word_anchor') t.type = 'seg_start';
+  } else {
+    t.match_text = t.match_text.trim();
+  }
+
+  if (typeof t.ratio !== 'number' || Number.isNaN(t.ratio)) {
+    delete t.ratio;
+    if (t.type === 'seg_ratio') t.ratio = 0.35;
+  } else {
+    t.ratio = Math.max(0, Math.min(1, t.ratio));
+  }
+
+  if (typeof t.offset_ms !== 'number' || Number.isNaN(t.offset_ms)) {
+    t.offset_ms = 0;
+  } else {
+    t.offset_ms = Math.round(t.offset_ms);
+  }
   t.resolved_abs_ms = null;
   return t;
+}
+
+const ALLOWED_CUE_ACTIONS = new Set([
+  'set_camera',
+  'move_player',
+  'batch_move_players',
+  'pass_ball',
+  'draw_arrow',
+  'highlight_zone',
+  'clear_annotations',
+  'set_formation',
+]);
+
+function normalizeCueAction(raw: unknown): string | null {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (ALLOWED_CUE_ACTIONS.has(s)) return s;
+  if (s.includes('cam') || s.includes('zoom')) return 'set_camera';
+  if (s.includes('batch')) return 'batch_move_players';
+  if (s.includes('move') || s.includes('focus') || s.includes('player')) return 'move_player';
+  if (s.includes('pass') || s.includes('ball')) return 'pass_ball';
+  if (s.includes('arrow') || s.includes('line')) return 'draw_arrow';
+  if (s.includes('zone') || s.includes('highlight')) return 'highlight_zone';
+  if (s.includes('clear')) return 'clear_annotations';
+  if (s.includes('form')) return 'set_formation';
+  return null;
 }
 
 /** 对大模型常见的合理轻微格式偏差做宽容归一化，再交给 Zod 严格校验 */
@@ -573,13 +639,17 @@ function normalizeRawTimeline(rawObj: unknown): unknown {
           .filter((c) => c && typeof c === 'object')
           .map((c, ci) => {
             const cue = { ...(c as Record<string, unknown>) };
+            const normalizedAction = normalizeCueAction(cue.action);
+            if (!normalizedAction) return null;
+            cue.action = normalizedAction;
             if (typeof cue.cue_id !== 'string' || !cue.cue_id.trim()) {
               cue.cue_id = `cue_${idx + 1}_${ci + 1}`;
             }
             cue.trigger = normalizeTriggerRaw(cue.trigger);
             if (!cue.params || typeof cue.params !== 'object') cue.params = {};
             return cue;
-          });
+          })
+          .filter((c): c is Record<string, unknown> => Boolean(c));
       } else {
         seg.tactics_cues = [];
       }
@@ -1684,7 +1754,14 @@ export async function directScriptToTimeline(
    - **默认中全景构图，绝不贴脸出画**：优先使用 broadcast_main / top_down_2d / behind_goal_high / tactical_orbit 展现多人联动与空间结构，慎用 player_vision_ots。
    - **标准球员代号**：主队优先用 HOME_GK, HOME_LB, HOME_LCB, HOME_RCB, HOME_RB, HOME_DM1, HOME_DM2, HOME_AM, HOME_LW, HOME_RW, HOME_CF；客队用 AWAY_GK, AWAY_LB, AWAY_CB1, AWAY_CB2, AWAY_RB, AWAY_DM, AWAY_CM, AWAY_AM, AWAY_LW, AWAY_RW, AWAY_CF。
    - 尽量用 word_anchor，且 match_text 必须是该段 dialogue.text 里原样出现的 2~5 字短词！
-6. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。`;
+6. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。
+7. 每个 tactics_cues 元素的标准结构示例（trigger 必须包含 type 字段）：
+   {
+     "cue_id": "cue_1_1",
+     "trigger": { "type": "word_anchor", "match_text": "越位", "offset_ms": 0, "resolved_abs_ms": null },
+     "action": "set_camera",
+     "params": { "preset": "broadcast_main", "target_zone": "MID_ATT_CEN", "duration_ms": 1200 }
+   }`;
 
   const directorUser = `节目主题：${req.topic}
 节目标题：${finalTitle}
