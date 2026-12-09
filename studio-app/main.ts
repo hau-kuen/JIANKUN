@@ -565,6 +565,32 @@ btnTestCfg.addEventListener('click', async () => {
 
 void loadStudioConfig();
 
+// 启动时自动载入本地最新一期已合成成片，刷新后直接点「▶ 播演时间轴」即可回放
+async function loadLatestHydratedEpisode(): Promise<void> {
+  try {
+    const resp = await fetch('/api/scripts/latest');
+    if (!resp.ok) return;
+    const data = (await resp.json()) as { ok: boolean; timeline?: MasterTimeline | null };
+    if (!data.ok || !data.timeline) return;
+    txtTimeline.value = JSON.stringify(data.timeline, null, 2);
+    currentDraftTitle = data.timeline.meta.title;
+    // 把正片台词（跳过固定片头）同步进台词编辑框
+    const bodyLines = data.timeline.segments
+      .filter((s) => !s.segment_id.startsWith('intro_'))
+      .map((s) => `${s.dialogue.speaker_id === 'zhuning' ? '小宁子' : '阿琨'}：${s.dialogue.text}`)
+      .join('\n\n');
+    if (bodyLines) {
+      txtScriptDraft.value = bodyLines;
+      inpTopic.value = data.timeline.meta.title;
+    }
+    hudStatus.textContent = `已自动载入最新成片：${data.timeline.meta.title}（点左下「▶ 播演时间轴」直接观看）`;
+  } catch {
+    // 静态预览模式忽略
+  }
+}
+
+void loadLatestHydratedEpisode();
+
 function setPipelineBusy(busy: boolean): void {
   btnGenDraft.disabled = busy;
   btnDirectProduce.disabled = busy;

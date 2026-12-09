@@ -391,6 +391,35 @@ export function studioApiPlugin(projectRoot: string): Plugin {
           return;
         }
 
+        // 2.1 读取最近一次生成的完整带音频成片（便于刷新后直接点「▶ 播演时间轴」零消耗回放）
+        if (pathname === '/api/scripts/latest' && req.method === 'GET') {
+          try {
+            if (!existsSync(scriptsOutDir)) {
+              sendJson(res, 200, { ok: true, timeline: null });
+              return;
+            }
+            const { readdir, stat } = await import('node:fs/promises');
+            const files = (await readdir(scriptsOutDir)).filter((f) => f.endsWith('.hydrated.json'));
+            if (files.length === 0) {
+              sendJson(res, 200, { ok: true, timeline: null });
+              return;
+            }
+            const withTime = await Promise.all(
+              files.map(async (f) => ({
+                f,
+                mtime: (await stat(resolve(scriptsOutDir, f))).mtimeMs,
+              }))
+            );
+            withTime.sort((a, b) => b.mtime - a.mtime);
+            const latestRaw = await readFile(resolve(scriptsOutDir, withTime[0].f), 'utf-8');
+            const timeline = JSON.parse(latestRaw);
+            sendJson(res, 200, { ok: true, file: withTime[0].f, timeline });
+          } catch (err) {
+            sendJson(res, 500, { ok: false, error: (err as Error).message });
+          }
+          return;
+        }
+
         // 2. 安全提供 out/audio-cache/ 下的 .wav 音频流给演播台播放器
         if (pathname.startsWith('/api/audio/') && req.method === 'GET') {
           const filename = decodeURIComponent(pathname.slice('/api/audio/'.length));
