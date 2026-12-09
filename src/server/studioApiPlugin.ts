@@ -19,6 +19,7 @@ interface ProduceBody {
   segmentCount?: number;
   comedyLevel?: 'light' | 'medium' | 'high';
   matchContext?: string;
+  sceneContext?: string;
   synthesizeVoice?: boolean;
   polish?: boolean;
   mock?: boolean;
@@ -30,6 +31,7 @@ interface DraftBody {
   segmentCount?: number;
   comedyLevel?: 'light' | 'medium' | 'high';
   matchContext?: string;
+  sceneContext?: string;
   polish?: boolean;
   mock?: boolean;
 }
@@ -38,6 +40,7 @@ interface DirectProduceBody {
   topic?: string;
   title?: string;
   scriptText?: string;
+  sceneContext?: string;
   mode?: ShowMode;
   synthesizeVoice?: boolean;
   mock?: boolean;
@@ -427,6 +430,7 @@ export function studioApiPlugin(projectRoot: string): Plugin {
               segmentCount: body.segmentCount ?? 6,
               comedyLevel: body.comedyLevel ?? 'high',
               matchContext: body.matchContext,
+              sceneContext: body.sceneContext,
               polish: body.polish ?? true,
               mock: useMock,
             });
@@ -462,6 +466,7 @@ export function studioApiPlugin(projectRoot: string): Plugin {
               topic: (body.topic ?? '').trim() || '足球战术拆解',
               title: body.title,
               scriptText,
+              sceneContext: body.sceneContext,
               mode: body.mode ?? 'jiankun-zhuning-talk',
               includeStandardIntro: true,
               mock: useMock,
@@ -533,6 +538,7 @@ export function studioApiPlugin(projectRoot: string): Plugin {
                 segmentCount: body.segmentCount ?? 6,
                 comedyLevel: body.comedyLevel ?? 'high',
                 matchContext: body.matchContext,
+                sceneContext: body.sceneContext,
                 polish: body.polish ?? true,
               });
               scriptText = dialogueDraft.scriptText;
@@ -540,6 +546,7 @@ export function studioApiPlugin(projectRoot: string): Plugin {
                 topic,
                 title: dialogueDraft.title,
                 scriptText: dialogueDraft.scriptText,
+                sceneContext: body.sceneContext,
                 mode: body.mode ?? 'jiankun-zhuning-talk',
                 includeStandardIntro: true,
               });

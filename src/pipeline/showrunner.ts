@@ -95,6 +95,8 @@ export interface DialogueDraftRequest {
   mode?: ShowMode;
   segmentCount?: number;
   matchContext?: string;
+  /** 当前 3D 球场真实两队颜色、进攻方向与球员名单描述（防止写稿/导播搞错队伍） */
+  sceneContext?: string;
   comedyLevel?: 'light' | 'medium' | 'high';
   /** 是否执行第二道「去 AI 味口语润色」（默认 true） */
   polish?: boolean;
@@ -120,6 +122,8 @@ export interface DirectFromScriptRequest {
   topic: string;
   title?: string;
   scriptText: string;
+  /** 当前 3D 球场真实两队颜色、进攻方向与球员名单描述 */
+  sceneContext?: string;
   mode?: ShowMode;
   resolution?: { width: number; height: number; fps: number };
   includeStandardIntro?: boolean;
@@ -194,14 +198,16 @@ export const DIRECTOR_TOOL_SPEC = [
     description: '同时调度多名球员联动跑位（底层自动防重叠）',
     params_schema: {
       duration_ms: '900~1800',
-      intents: '[{ player_id, team, target_zone, sub_align?, perspective?: "camera_absolute" }]',
+      intents: '[{ player_id, team, target_zone, sub_align?, perspective?: "team_relative" }]',
+      focus_players: '可选：字符串数组，聚焦高亮球员 ID',
     },
   },
   {
     action: 'pass_ball',
     description: '控制 3D 足球沿地面平滑传球至目标球员或语义区',
     params_schema: {
-      to_player_id: '可选目标球员 ID',
+      to_player_id: '优先使用目标球员 ID（如 AWAY_AM / AWAY_LW）',
+      team: 'home | away（当使用 target_zone 时指定视角）',
       target_zone: '可选目标 ZoneId',
       duration_ms: '600~1200',
     },
@@ -210,18 +216,21 @@ export const DIRECTOR_TOOL_SPEC = [
     action: 'draw_arrow',
     description: '在草坪贴地绘制传球脉冲线（dashed:false）或无球跑位虚线（dashed:true）',
     params_schema: {
-      from_zone: '起点 ZoneId',
-      to_zone: '终点 ZoneId',
-      color: '十六进制颜色（主队 #f43f5e / 客队或战术线 #38bdf8 / 警示 #fbbf24）',
+      from_player_id: '优先使用起点球员 ID（如 AWAY_LW），箭随人动最精准',
+      to_player_id: '优先使用终点球员 ID（如 AWAY_AM / AWAY_RW）',
+      team: 'home | away（当使用 from_zone/to_zone 时指定视角）',
+      from_zone: '可选起点 ZoneId',
+      to_zone: '可选终点 ZoneId',
+      color: '十六进制颜色（红衣主队 #f43f5e / 蓝衣客队曼城 #38bdf8 / 警示或转移 #fbbf24）',
       dashed: 'boolean',
     },
   },
   {
     action: 'highlight_zone',
-    description: '柔和点亮球场 20 区或 18 区指定编号区域（无刺眼黄框）',
+    description: '柔和点亮瓜迪奥拉 20 区指定编号（每次限 1~4 个关键格，严禁全亮）',
     params_schema: {
       clear: 'boolean（是否先清空旧高亮）',
-      zone_keys: '字符串编号数组，如 ["12", "13", "18"]（20区为 1~20）',
+      zone_keys: '字符串编号数组，如蓝衣攻左半场半空间用 ["6", "8"]、弧顶用 ["7"]、右半场用 ["13", "14", "15"]',
     },
   },
   {
@@ -1587,6 +1596,14 @@ ${roleDesc}
 
 ${styleGuide ? `【写稿圣经（必须严格遵守）】\n${styleGuide}` : ''}
 
+【瓜迪奥拉 20 区理论与现代战术硬事实（涉及 20 区时必须准确，严禁编错）】
+- 演播台底图是正宗瓜迪奥拉 20 区：球场纵向分为 5 条通道（左边路、左肋半空间、中路、右肋半空间、右边路），并严格对齐大小禁区线划分为 20 个不等宽区域（并非均匀 4×5 方格，绝不要说成“横切五刀竖切四刀均分”！）。
+- 核心精髓是**控球进攻时的位置流（Juego de Posición）**，而非死守格子：
+  1. **两条铁律**：同一条纵道最多站 2 人，同一条横线最多站 3 人（避免扎堆把传球线路堵死，永远保持斜向三角出球点）。
+  2. **五通道进攻展开（如蓝衣曼城 3-2-5）**：两名边锋死死拉宽踩边路牵制对方边卫；两名攻击中场/内收球员插进**左/右半空间（肋部）**接球渗透；中锋牵制对方双中卫。
+  3. **强侧吸引 → 弱侧打击**：一侧局部配合把对手防线吸过去，弱侧边路或半空间自然露出大片空当，一脚斜向转移直接打穿！
+${req.sceneContext ? `\n【当前 3D 演播台真实阵容】\n${req.sceneContext}\n（若提到具体球队/球星，优先引用当前场上真实球员名字，并注意红衣与蓝衣区分！）` : ''}
+
 【输出格式硬要求】
 1. 第 1 行写：标题：<简短吸睛的节目标题，10~18字>
 2. 从第 2 行起，每段只用以下格式（系统会自动在最前面加固定片头，不要再写“大家好我是阿琨”自我介绍）：
@@ -1740,27 +1757,42 @@ export async function directScriptToTimeline(
     text: l.text,
   }));
 
-  const directorSystem = `你是 JIANKUN 3D 足球战术演播台的「导播（Director）」。
-编剧和用户已经定稿了所有口播台词。你的**唯一职责**是为这 ${lockedPayload.length} 段定稿台词编排精准的 3D 演播台战术运镜指令，输出严格合法的 MasterTimeline v1.0.0 纯 JSON。
+  const directorSystem = `你是 JIANKUN 3D 足球战术演播台的「金牌战术导播（Director）」。
+编剧和用户已经定稿了所有口播台词。你的**唯一职责**是为这 ${lockedPayload.length} 段定稿台词编排**精准、专业、画面强关联台词**的 3D 战术动画指令，输出严格合法的 MasterTimeline v1.0.0 纯 JSON。
+
+${req.sceneContext ? `【当前 3D 球场真实阵容与颜色（极度重要，绝不能操控错队！）】\n${req.sceneContext}\n` : ''}
+【选队铁律（重中之重）】
+- 如果选题或台词讲的是**曼城 / 瓜迪奥拉**，且当前场上**蓝衣曼城是客队 (away)**：必须操控 **\`away\`（蓝衣曼城，\`AWAY_*\` 球员）** 来演示 3-2-5 展开、五通道占位、半空间渗透和传球转移！严禁错控红衣主队 \`HOME_*\` 当主角！
+- 记住：**所有 \`move_player\`、\`batch_move_players\`、\`pass_ball\`、\`draw_arrow\` 默认均为 \`perspective: "team_relative"\`**（系统会自动将客队 \`away\` 镜像为向左侧球门进攻），因此操控客队 \`away\` 时：
+  - \`set_formation\` 传 \`{ "team": "away", "formation": "3-2-5" }\` 即可让蓝衣曼城丝滑展开五通道进攻落位；
+  - \`move_player\` / \`batch_move_players\` 传 \`team: "away"\` + \`ATT_LW / ATT_LHS / ATT_CEN / ATT_RHS / ATT_RW\` 会自动把蓝衣曼城送到左半场进攻三区！
+  - \`draw_arrow\` 优先直接传 \`from_player_id\` 和 \`to_player_id\`（例如 \`"AWAY_LW"\` -> \`"AWAY_AM"\`），箭头会 100% 精准连在真实球员脚下！
+
+【瓜迪奥拉 20 区底图真实编号地图（严禁无脑把 1~20 全部点亮！）】
+- 左端（左禁区深度）：\`1\`（上边）、\`2\`（左大禁区）、\`3\`（下边）
+- 左半场（蓝衣客队 \`away\` 的进攻半场！）：上边路 \`4/5\`、**左肋半空间 \`6\`**、**中路弧顶 \`7\`**、**右肋半空间 \`8\`**、下边路 \`9/10\`
+- 右半场（红衣主队 \`home\` 的进攻半场！）：上边路 \`11/12\`、**左肋半空间 \`13\`**、**中路黄金14区 \`14\`**、**右肋半空间 \`15\`**、下边路 \`16/17\`
+- 右端（右禁区深度）：\`18\`（上边）、\`20\`（右大禁区）、\`19\`（下边）
+- **高亮规则**：每次 \`highlight_zone\` 只点亮 **1~4 个** 与当前句台词精准对应的关键格子（例如讲蓝衣曼城进攻半空间只点 \`["6", "8"]\`；讲弱侧边路只点 \`["4", "5"]\` 或 \`["9", "10"]\`；讲红衣主队 14 区点 \`["14"]\`；切下一概念时传 \`clear: true\` 清掉旧高亮），**绝对禁止一次点亮超过 6 个格子或 1~20 全点亮**！
+
+【战术动画戏剧弧编排（让画面真正把 20 区理论演活）】
+- 讲到「校队扎堆/挤成一团/蜜蜂」时：用 \`batch_move_players\` 把 4~5 名主角队球员故意**挤到同一侧边路区域**（例如全塞进 \`MID_ATT_LW\`），立刻演出反面教材的拥挤感！
+- 讲到「瓜迪奥拉 20 区 / 五通道拉开 / 不扎堆」时：切 \`top_down_2d\` 全景俯视 + 执行 \`set_formation\`（如 \`3-2-5\`）让球员瞬间散开占满五条通道 + 点亮对应半空间（如蓝衣攻左半场点 \`["6", "8"]\`）！
+- 讲到「边锋拉边 / 肋部渗透 / 斜向传球 / 转移弱侧」时：用 \`focus_players\` 电影级明暗聚焦 3~4 名核心球员 + \`pass_ball\` + \`draw_arrow\`（蓝衣传球线用 \`#38bdf8\` 或 \`#fbbf24\`）把斜向三角和转移路线画出来！
 
 【硬红线】
 1. 必须严格输出与输入完全一致的 ${lockedPayload.length} 个 segments，**严禁增删段落，严禁改写 dialogue.text 的任何一个字**！
 2. 严禁输出像素坐标！空间位置只能用合法 ZoneId：${VALID_ZONES.join(', ')}
-3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}
+3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}（默认中全景，慎用 player_vision_ots）。
 4. 可用 tactics_cues.action 规范：
    ${JSON.stringify(DIRECTOR_TOOL_SPEC, null, 2)}
-5. 视觉与构图红线：
-   - **严禁每段空镜头**：每段至少安排 1~2 个战术动作（切机位、球员跑位、传球、箭头、瓜迪奥拉 20 区高亮或阵型切换），避免画面僵死。
-   - **默认中全景构图，绝不贴脸出画**：优先使用 broadcast_main / top_down_2d / behind_goal_high / tactical_orbit 展现多人联动与空间结构，慎用 player_vision_ots。
-   - **标准球员代号**：主队优先用 HOME_GK, HOME_LB, HOME_LCB, HOME_RCB, HOME_RB, HOME_DM1, HOME_DM2, HOME_AM, HOME_LW, HOME_RW, HOME_CF；客队用 AWAY_GK, AWAY_LB, AWAY_CB1, AWAY_CB2, AWAY_RB, AWAY_DM, AWAY_CM, AWAY_AM, AWAY_LW, AWAY_RW, AWAY_CF。
-   - 尽量用 word_anchor，且 match_text 必须是该段 dialogue.text 里原样出现的 2~5 字短词！
-6. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。
-7. 每个 tactics_cues 元素的标准结构示例（trigger 必须包含 type 字段）：
+5. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。
+6. 每个 tactics_cues 元素的标准结构示例（trigger 必须包含 type 字段）：
    {
      "cue_id": "cue_1_1",
-     "trigger": { "type": "word_anchor", "match_text": "越位", "offset_ms": 0, "resolved_abs_ms": null },
-     "action": "set_camera",
-     "params": { "preset": "broadcast_main", "target_zone": "MID_ATT_CEN", "duration_ms": 1200 }
+     "trigger": { "type": "word_anchor", "match_text": "五通道", "offset_ms": 0, "resolved_abs_ms": null },
+     "action": "set_formation",
+     "params": { "team": "away", "formation": "3-2-5", "duration_ms": 1200 }
    }`;
 
   const directorUser = `节目主题：${req.topic}

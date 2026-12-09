@@ -129,11 +129,13 @@ export class TimelineAdapter {
         if (!playerId) break;
         if (typeof p.target_zone === 'string') {
           const existing = players.find((pl) => pl.id === playerId);
+          // 默认 team_relative：与 set_formation 保持一致，客队(away)自动镜像攻向左侧球门
           const pt = this.mapper.resolveSingle({
             player_id: playerId,
             team: (p.team as TeamSide) ?? existing?.team ?? 'home',
             target_zone: p.target_zone as ZoneId,
-            perspective: (p.perspective as 'team_relative' | 'camera_absolute') ?? 'camera_absolute',
+            sub_align: p.sub_align as 'center' | 'forward' | 'back' | 'wide' | 'inside' | undefined,
+            perspective: (p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative',
           });
           target.movePlayer(playerId, pt, duration);
         } else if (typeof p.x === 'number' && typeof p.y === 'number') {
@@ -153,17 +155,30 @@ export class TimelineAdapter {
         const intents = Array.isArray(p.intents) ? (p.intents as PlayerIntent[]) : [];
         if (intents.length > 0) {
           const normalizedIntents = intents
-            .map((intent) => {
+            .map((intent): PlayerIntent | null => {
               const resolvedId = this.resolvePlayerId(intent.player_id, players, intent.team);
-              return resolvedId ? { ...intent, player_id: resolvedId } : null;
+              if (!resolvedId) return null;
+              const existing = players.find((pl) => pl.id === resolvedId);
+              return {
+                ...intent,
+                player_id: resolvedId,
+                team: intent.team ?? existing?.team ?? 'home',
+                perspective: intent.perspective ?? 'team_relative',
+              };
             })
-            .filter((x): x is PlayerIntent => Boolean(x));
+            .filter((x): x is PlayerIntent => x !== null);
           if (normalizedIntents.length > 0) {
             const resolved = this.mapper.resolveBatch(normalizedIntents);
             for (const pl of resolved) {
               target.movePlayer(pl.player_id, { x: pl.x, y: pl.y }, duration);
             }
           }
+        }
+        if (Array.isArray(p.focus_players)) {
+          const mapped = p.focus_players
+            .map((id) => this.resolvePlayerId(String(id), players))
+            .filter((x): x is string => Boolean(x));
+          if (mapped.length > 0) target.setFocus(mapped);
         }
         break;
       }
@@ -175,11 +190,12 @@ export class TimelineAdapter {
           const dest = resolvedId ? players.find((pl) => pl.id === resolvedId) : undefined;
           if (dest) target.passBall({ x: dest.x, y: dest.y }, duration);
         } else if (typeof p.target_zone === 'string') {
+          const teamSide = (p.team as TeamSide) ?? 'home';
           const pt = this.mapper.resolveSingle({
             player_id: '__ball__',
-            team: 'home',
+            team: teamSide,
             target_zone: p.target_zone as ZoneId,
-            perspective: 'camera_absolute',
+            perspective: (p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative',
           });
           target.passBall(pt, duration);
         } else if (typeof p.x === 'number' && typeof p.y === 'number') {
@@ -191,8 +207,24 @@ export class TimelineAdapter {
       case 'draw_arrow': {
         const color = typeof p.color === 'string' ? p.color : '#38bdf8';
         const dashed = Boolean(p.dashed);
-        const fromPt = this.resolveEndpoint(p.from_zone, p.from_point, target);
-        const toPt = this.resolveEndpoint(p.to_zone, p.to_point, target);
+        const teamSide = (p.team as TeamSide) ?? 'home';
+        const persp = (p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative';
+        const fromPt = this.resolveEndpoint(
+          p.from_player_id,
+          p.from_zone,
+          p.from_point,
+          players,
+          teamSide,
+          persp
+        );
+        const toPt = this.resolveEndpoint(
+          p.to_player_id,
+          p.to_zone,
+          p.to_point,
+          players,
+          teamSide,
+          persp
+        );
         if (fromPt && toPt) {
           target.drawPassArrow(fromPt, toPt, color, dashed);
         }
@@ -301,16 +333,24 @@ export class TimelineAdapter {
   }
 
   private resolveEndpoint(
+    playerIdRaw: unknown,
     zone: unknown,
     point: unknown,
-    _target: TimelineDispatchTarget
+    players: StudioPlayer[],
+    team: TeamSide,
+    perspective: 'team_relative' | 'camera_absolute'
   ): Point | null {
+    if (typeof playerIdRaw === 'string' && playerIdRaw.trim()) {
+      const resolvedId = this.resolvePlayerId(playerIdRaw, players, team);
+      const pl = resolvedId ? players.find((p) => p.id === resolvedId) : undefined;
+      if (pl) return { x: pl.x, y: pl.y };
+    }
     if (typeof zone === 'string') {
       return this.mapper.resolveSingle({
         player_id: '__arrow__',
-        team: 'home',
+        team,
         target_zone: zone as ZoneId,
-        perspective: 'camera_absolute',
+        perspective,
       });
     }
     if (point && typeof point === 'object' && 'x' in point && 'y' in point) {

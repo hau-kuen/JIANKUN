@@ -166,7 +166,10 @@ $<HTMLInputElement>('chkAttackDir').addEventListener('change', (e) => {
 });
 
 // ============ 3. 球员面板 ============
+let currentPresetId: ScenePresetId = 'mun_mci';
+
 function loadPreset(id: ScenePresetId): void {
+  currentPresetId = id;
   const preset = SCENE_PRESETS[id];
   studio.setTeamColor('home', preset.homeColor);
   studio.setTeamColor('away', preset.awayColor);
@@ -369,6 +372,33 @@ interface SafeConfigSnapshot {
 let loadedPresets: PresetMeta[] = [];
 let currentDraftTitle = '';
 
+const PRESET_TEAM_LABELS: Record<ScenePresetId, { home: string; away: string }> = {
+  mun_mci: { home: '红衣曼联', away: '蓝衣曼城' },
+  ars_liv: { home: '红衣阿森纳', away: '绿衣利物浦' },
+  '325_442': { home: '红衣进攻方(3-2-5)', away: '蓝衣防守方(4-4-2)' },
+  empty: { home: '红衣主队', away: '蓝衣客队' },
+};
+
+/** 采集当前 3D 球场真实两队颜色、进攻方向与球员名单，供编剧与导播精准选队，绝不操控错队 */
+function buildCurrentSceneContext(): string {
+  const labels = PRESET_TEAM_LABELS[currentPresetId] ?? { home: '主队', away: '客队' };
+  const players = studio.getPlayers();
+  const homeList = players
+    .filter((p) => p.team === 'home')
+    .map((p) => `${p.id}(#${p.number} ${p.role} ${p.name})`)
+    .join(', ');
+  const awayList = players
+    .filter((p) => p.team === 'away')
+    .map((p) => `${p.id}(#${p.number} ${p.role} ${p.name})`)
+    .join(', ');
+  const zoneSys = studio.getPitchConfig().zoneSystem;
+  return [
+    `当前球场分区底图：${zoneSys === '20-zone' ? '瓜迪奥拉 20 区' : '18 区'}`,
+    `- 主队 (team="home")：${labels.home}，进攻方向【从左向右】（进攻半场为 13/14/15/20 区）。球员：${homeList || '无'}`,
+    `- 客队 (team="away")：${labels.away}，进攻方向【从右向左】（进攻半场为 6/7/8/2 区）。球员：${awayList || '无'}`,
+  ].join('\n');
+}
+
 const DRAFT_STORAGE_KEY = 'jiankun_studio_last_script_draft_v1';
 const TOPIC_STORAGE_KEY = 'jiankun_studio_last_topic_v1';
 
@@ -564,6 +594,7 @@ async function runGenerateDraft(forceMock: boolean): Promise<void> {
         topic,
         mode: selShowMode.value,
         segmentCount: Number(inpSegCount.value) || 6,
+        sceneContext: buildCurrentSceneContext(),
         polish: chkPolish.checked,
         mock: forceMock,
       }),
@@ -614,6 +645,7 @@ async function runDirectAndProduce(forceMock: boolean): Promise<void> {
         topic: inpTopic.value.trim(),
         title: currentDraftTitle || undefined,
         scriptText,
+        sceneContext: buildCurrentSceneContext(),
         mode: selShowMode.value,
         synthesizeVoice: chkRealTts.checked,
         mock: forceMock,
@@ -670,6 +702,7 @@ async function runProduce(forceMock: boolean): Promise<void> {
         topic,
         mode: selShowMode.value,
         segmentCount: Number(inpSegCount.value) || 6,
+        sceneContext: buildCurrentSceneContext(),
         polish: chkPolish.checked,
         synthesizeVoice: chkRealTts.checked,
         mock: forceMock,
