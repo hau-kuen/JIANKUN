@@ -1,7 +1,7 @@
 import type { StudioPlayer } from '@studio3d/types.js';
 import type { MasterTimeline } from '@types-core/timeline.js';
 
-export type ScenePresetId = 'mun_mci' | 'ars_liv' | '325_442' | 'empty';
+export type ScenePresetId = 'mci_mun' | 'mun_mci' | 'ars_liv' | '325_442' | 'empty';
 
 export interface ScenePreset {
   id: ScenePresetId;
@@ -12,6 +12,38 @@ export interface ScenePreset {
 }
 
 export const SCENE_PRESETS: Record<ScenePresetId, ScenePreset> = {
+  mci_mun: {
+    id: 'mci_mun',
+    homeColor: '#38bdf8',
+    awayColor: '#e11d48',
+    ball: { x: 46, y: 50 },
+    players: [
+      // 蓝衣曼城 2026-27 主力 11 人（主队，从左向右顺应 1 -> 20 自然方向进攻）
+      { id: 'HOME_GK', team: 'home', number: 1, role: 'GK', name: '多纳鲁马', x: 7, y: 50 },
+      { id: 'HOME_LB', team: 'home', number: 24, role: 'LB', name: '格瓦迪奥尔', x: 30, y: 24 },
+      { id: 'HOME_LCB', team: 'home', number: 3, role: 'CB', name: '迪亚斯', x: 26, y: 42 },
+      { id: 'HOME_RCB', team: 'home', number: 6, role: 'CB', name: '格伊', x: 26, y: 58 },
+      { id: 'HOME_RB', team: 'home', number: 27, role: 'RB', name: '努内斯', x: 30, y: 76 },
+      { id: 'HOME_DM1', team: 'home', number: 5, role: 'DM', name: '安德森', x: 42, y: 44 },
+      { id: 'HOME_DM2', team: 'home', number: 17, role: 'CM', name: '恩佐', x: 56, y: 68 },
+      { id: 'HOME_AM', team: 'home', number: 47, role: 'AM', name: '福登', x: 58, y: 31 },
+      { id: 'HOME_LW', team: 'home', number: 11, role: 'LW', name: '多库', x: 68, y: 12 },
+      { id: 'HOME_RW', team: 'home', number: 42, role: 'RW', name: '塞梅尼奥', x: 68, y: 88 },
+      { id: 'HOME_CF', team: 'home', number: 9, role: 'CF', name: '哈兰德', x: 76, y: 50 },
+      // 红衣曼联 2026-27 主力 11 人（客队，规整 4-4-2 防守落位在右半场）
+      { id: 'AWAY_GK', team: 'away', number: 1, role: 'GK', name: '拉门斯', x: 93, y: 50 },
+      { id: 'AWAY_RB', team: 'away', number: 2, role: 'RB', name: '达洛特', x: 82, y: 22 },
+      { id: 'AWAY_CB1', team: 'away', number: 4, role: 'CB', name: '德里赫特', x: 83, y: 41 },
+      { id: 'AWAY_CB2', team: 'away', number: 6, role: 'CB', name: '利马', x: 83, y: 59 },
+      { id: 'AWAY_LB', team: 'away', number: 3, role: 'LB', name: '马兹拉维', x: 82, y: 78 },
+      { id: 'AWAY_RW', team: 'away', number: 19, role: 'RW', name: '姆贝莫', x: 70, y: 24 },
+      { id: 'AWAY_DM', team: 'away', number: 20, role: 'DM', name: '巴莱巴', x: 71, y: 42 },
+      { id: 'AWAY_CM', team: 'away', number: 37, role: 'CM', name: '梅努', x: 71, y: 58 },
+      { id: 'AWAY_LW', team: 'away', number: 10, role: 'LW', name: '库尼亚', x: 70, y: 76 },
+      { id: 'AWAY_AM', team: 'away', number: 8, role: 'AM', name: 'B费', x: 58, y: 43 },
+      { id: 'AWAY_CF', team: 'away', number: 30, role: 'CF', name: '谢什科', x: 58, y: 57 },
+    ],
+  },
   mun_mci: {
     id: 'mun_mci',
     homeColor: '#e11d48',

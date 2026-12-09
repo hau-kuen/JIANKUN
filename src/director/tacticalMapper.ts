@@ -6,6 +6,13 @@ export type DepthZone = 'BUILD' | 'MID_DEF' | 'MID_ATT' | 'ATT';
 export type ChannelZone = 'LW' | 'LHS' | 'CEN' | 'RHS' | 'RW';
 export type GridZoneId = `${DepthZone}_${ChannelZone}`;
 
+/** 瓜迪奥拉 20 区精确绝对编号（Z1~Z20，与球场草坪压印数字 1~20 严格一一对应，不做镜像翻转） */
+export type GuardiolaZoneId =
+  | 'Z1' | 'Z2' | 'Z3' | 'Z4' | 'Z5'
+  | 'Z6' | 'Z7' | 'Z8' | 'Z9' | 'Z10'
+  | 'Z11' | 'Z12' | 'Z13' | 'Z14' | 'Z15'
+  | 'Z16' | 'Z17' | 'Z18' | 'Z19' | 'Z20';
+
 export type LandmarkZoneId =
   | 'OWN_BOX'
   | 'OPP_BOX'
@@ -16,7 +23,7 @@ export type LandmarkZoneId =
   | 'BYLINE_RIGHT'
   | 'CENTER_CIRCLE';
 
-export type ZoneId = GridZoneId | LandmarkZoneId;
+export type ZoneId = GridZoneId | GuardiolaZoneId | LandmarkZoneId;
 export type SubAlign = 'center' | 'forward' | 'back' | 'wide' | 'inside';
 export type TeamSide = 'home' | 'away';
 
@@ -45,8 +52,72 @@ export interface ResolvedPlayer extends Point {
 }
 
 // ==========================================
-// 2. 20 区网格与特殊地标基础数据
+// 2. 瓜迪奥拉 20 区唯一真理源（底图渲染与战术跑位严格共用）
 // ==========================================
+
+export const PITCH_STD_LENGTH_M = 105;
+export const PITCH_STD_WIDTH_M = 68;
+
+// 严格对齐 FIFA 105m × 68m 大小禁区线
+export const G20_X1 = 16.5 / PITCH_STD_LENGTH_M; // 左大禁区线 (16.5m)
+export const G20_X2 = (16.5 + PITCH_STD_LENGTH_M / 2) / 2 / PITCH_STD_LENGTH_M; // 左半场边路中点 (34.5m)
+export const G20_X3 = 0.5; // 中线 (52.5m)
+export const G20_X4 = (PITCH_STD_LENGTH_M / 2 + (PITCH_STD_LENGTH_M - 16.5)) / 2 / PITCH_STD_LENGTH_M; // 右半场边路中点 (70.5m)
+export const G20_X5 = (PITCH_STD_LENGTH_M - 16.5) / PITCH_STD_LENGTH_M; // 右大禁区线 (88.5m)
+
+export const G20_Y1 = (PITCH_STD_WIDTH_M - 40.32) / 2 / PITCH_STD_WIDTH_M; // 大禁区上边线延伸 (≈0.2035)
+export const G20_Y2 = (PITCH_STD_WIDTH_M - 18.32) / 2 / PITCH_STD_WIDTH_M; // 小禁区上边线延伸 (≈0.3653)
+export const G20_Y3 = 1 - G20_Y2; // 小禁区下边线延伸 (≈0.6347)
+export const G20_Y4 = 1 - G20_Y1; // 大禁区下边线延伸 (≈0.7965)
+
+export interface GuardiolaZoneRect {
+  key: string; // '1' .. '20'
+  id: GuardiolaZoneId; // 'Z1' .. 'Z20'
+  x0: number; // 0..1
+  x1: number; // 0..1
+  y0: number; // 0..1
+  y1: number; // 0..1
+  /** 上下镜像对称且任意相邻两区零撞色的三色草坪编号 */
+  toneIdx: 0 | 1 | 2;
+}
+
+export const GUARDIOLA_20_ZONES: readonly GuardiolaZoneRect[] = [
+  // 左端（本方禁区深度 0 -> 16.5m）：1、2（本方大禁区）、3
+  { key: '1', id: 'Z1', x0: 0, x1: G20_X1, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '2', id: 'Z2', x0: 0, x1: G20_X1, y0: G20_Y1, y1: G20_Y4, toneIdx: 1 },
+  { key: '3', id: 'Z3', x0: 0, x1: G20_X1, y0: G20_Y4, y1: 1, toneIdx: 0 },
+  // 左半场（16.5m -> 52.5m）：上边路 4/5、左肋 6、中路 7、右肋 8、下边路 9/10
+  { key: '4', id: 'Z4', x0: G20_X1, x1: G20_X2, y0: 0, y1: G20_Y1, toneIdx: 1 },
+  { key: '5', id: 'Z5', x0: G20_X2, x1: G20_X3, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '6', id: 'Z6', x0: G20_X1, x1: G20_X3, y0: G20_Y1, y1: G20_Y2, toneIdx: 2 },
+  { key: '7', id: 'Z7', x0: G20_X1, x1: G20_X3, y0: G20_Y2, y1: G20_Y3, toneIdx: 0 },
+  { key: '8', id: 'Z8', x0: G20_X1, x1: G20_X3, y0: G20_Y3, y1: G20_Y4, toneIdx: 2 },
+  { key: '9', id: 'Z9', x0: G20_X1, x1: G20_X2, y0: G20_Y4, y1: 1, toneIdx: 1 },
+  { key: '10', id: 'Z10', x0: G20_X2, x1: G20_X3, y0: G20_Y4, y1: 1, toneIdx: 0 },
+  // 右半场（52.5m -> 88.5m）：上边路 11/12、左肋 13、中路黄金 14 区、右肋 15、下边路 16/17
+  { key: '11', id: 'Z11', x0: G20_X3, x1: G20_X4, y0: 0, y1: G20_Y1, toneIdx: 2 },
+  { key: '12', id: 'Z12', x0: G20_X4, x1: G20_X5, y0: 0, y1: G20_Y1, toneIdx: 1 },
+  { key: '13', id: 'Z13', x0: G20_X3, x1: G20_X5, y0: G20_Y1, y1: G20_Y2, toneIdx: 0 },
+  { key: '14', id: 'Z14', x0: G20_X3, x1: G20_X5, y0: G20_Y2, y1: G20_Y3, toneIdx: 1 },
+  { key: '15', id: 'Z15', x0: G20_X3, x1: G20_X5, y0: G20_Y3, y1: G20_Y4, toneIdx: 0 },
+  { key: '16', id: 'Z16', x0: G20_X3, x1: G20_X4, y0: G20_Y4, y1: 1, toneIdx: 2 },
+  { key: '17', id: 'Z17', x0: G20_X4, x1: G20_X5, y0: G20_Y4, y1: 1, toneIdx: 1 },
+  // 右端（对方禁区深度 88.5m -> 105m）：18（上边）、20（对方大禁区）、19（下边）
+  { key: '18', id: 'Z18', x0: G20_X5, x1: 1, y0: 0, y1: G20_Y1, toneIdx: 0 },
+  { key: '20', id: 'Z20', x0: G20_X5, x1: 1, y0: G20_Y1, y1: G20_Y4, toneIdx: 2 },
+  { key: '19', id: 'Z19', x0: G20_X5, x1: 1, y0: G20_Y4, y1: 1, toneIdx: 0 },
+];
+
+const GUARDIOLA_ZONE_MAP = new Map<string, GuardiolaZoneRect>(
+  GUARDIOLA_20_ZONES.flatMap((z) => [
+    [z.id, z],
+    [z.key, z],
+  ])
+);
+
+export function isGuardiolaZoneId(zoneId: string): boolean {
+  return GUARDIOLA_ZONE_MAP.has(zoneId.toUpperCase());
+}
 
 export interface RectBounds {
   xMin: number;
@@ -107,8 +178,19 @@ export class TacticalCoordinateMapper {
 
   /**
    * 将单个语义区域 ID 转换为标准进攻方向（左 -> 右）的边界框
+   * 若传入瓜迪奥拉绝对编号 Z1~Z20（或 '1'~'20'），直接返回底图完全一致的精确百分比边界框
    */
   public getZoneBounds(zoneId: ZoneId): RectBounds {
+    const g20 = GUARDIOLA_ZONE_MAP.get(String(zoneId).toUpperCase());
+    if (g20) {
+      return {
+        xMin: g20.x0 * 100,
+        xMax: g20.x1 * 100,
+        yMin: g20.y0 * 100,
+        yMax: g20.y1 * 100,
+      };
+    }
+
     if (zoneId in LANDMARKS) {
       const lm = LANDMARKS[zoneId as LandmarkZoneId];
       return {

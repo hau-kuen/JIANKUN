@@ -140,6 +140,8 @@ export interface DirectFromScriptRequest {
 // ==========================================
 
 export const VALID_ZONES: readonly ZoneId[] = [
+  'Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7', 'Z8', 'Z9', 'Z10',
+  'Z11', 'Z12', 'Z13', 'Z14', 'Z15', 'Z16', 'Z17', 'Z18', 'Z19', 'Z20',
   'BUILD_LW', 'BUILD_LHS', 'BUILD_CEN', 'BUILD_RHS', 'BUILD_RW',
   'MID_DEF_LW', 'MID_DEF_LHS', 'MID_DEF_CEN', 'MID_DEF_RHS', 'MID_DEF_RW',
   'MID_ATT_LW', 'MID_ATT_LHS', 'MID_ATT_CEN', 'MID_ATT_RHS', 'MID_ATT_RW',
@@ -1758,41 +1760,48 @@ export async function directScriptToTimeline(
   }));
 
   const directorSystem = `你是 JIANKUN 3D 足球战术演播台的「金牌战术导播（Director）」。
-编剧和用户已经定稿了所有口播台词。你的**唯一职责**是为这 ${lockedPayload.length} 段定稿台词编排**精准、专业、画面强关联台词**的 3D 战术动画指令，输出严格合法的 MasterTimeline v1.0.0 纯 JSON。
+编剧和用户已经定稿了所有口播台词。你的**唯一职责**是为这 ${lockedPayload.length} 段定稿台词编排**100% 与台词严丝合缝、绝不错位、画面干净利落**的 3D 战术动画指令，输出严格合法的 MasterTimeline v1.0.0 纯 JSON。
 
 ${req.sceneContext ? `【当前 3D 球场真实阵容与颜色（极度重要，绝不能操控错队！）】\n${req.sceneContext}\n` : ''}
-【选队铁律（重中之重）】
-- 如果选题或台词讲的是**曼城 / 瓜迪奥拉**，且当前场上**蓝衣曼城是客队 (away)**：必须操控 **\`away\`（蓝衣曼城，\`AWAY_*\` 球员）** 来演示 3-2-5 展开、五通道占位、半空间渗透和传球转移！严禁错控红衣主队 \`HOME_*\` 当主角！
-- 记住：**所有 \`move_player\`、\`batch_move_players\`、\`pass_ball\`、\`draw_arrow\` 默认均为 \`perspective: "team_relative"\`**（系统会自动将客队 \`away\` 镜像为向左侧球门进攻），因此操控客队 \`away\` 时：
-  - \`set_formation\` 传 \`{ "team": "away", "formation": "3-2-5" }\` 即可让蓝衣曼城丝滑展开五通道进攻落位；
-  - \`move_player\` / \`batch_move_players\` 传 \`team: "away"\` + \`ATT_LW / ATT_LHS / ATT_CEN / ATT_RHS / ATT_RW\` 会自动把蓝衣曼城送到左半场进攻三区！
-  - \`draw_arrow\` 优先直接传 \`from_player_id\` 和 \`to_player_id\`（例如 \`"AWAY_LW"\` -> \`"AWAY_AM"\`），箭头会 100% 精准连在真实球员脚下！
+【核心铁律 1：统一使用底图精确区号 Z1~Z20，彻底消灭错位！】
+- 球场底图上直接印着 1~20 的真实数字，所有 \`move_player\`、\`batch_move_players\`、\`pass_ball\`、\`draw_arrow\`、\`set_camera\` 的 \`target_zone\` **必须优先使用 \`Z1\`~\`Z20\`**（与底图数字绝对一致，不做镜像翻转，人踩哪格、就亮哪格！）：
+  - 左端（左禁区深度）：\`Z1\`(左上边)、\`Z2\`(左大禁区)、\`Z3\`(左下边)
+  - 左半场（后场/组织区）：上边路 \`Z4\`/\`Z5\`、左肋 \`Z6\`、中路 \`Z7\`、右肋 \`Z8\`、下边路 \`Z9\`/\`Z10\`
+  - 右半场（主队从左向右的进攻半场！）：上边路 \`Z11\`/\`Z12\`、**左肋半空间 \`Z13\`**、**黄金14区中路 \`Z14\`**、**右肋半空间 \`Z15\`**、下边路 \`Z16\`/\`Z17\`
+  - 右端（对方禁区深度）：\`Z18\`(右上角)、**\`Z20\`(右大禁区)**、\`Z19\`(右下角)
+- **高亮格号与球员落位 100% 绑定**：如果这句把球员移去 \`Z12\` 和 \`Z13\`，\`highlight_zone\` 就只能点 \`["12", "13"]\`！**严禁把人移去一个区却点亮另一个对角线区；严禁一次点亮超过 5 个格子！**
 
-【瓜迪奥拉 20 区底图真实编号地图（严禁无脑把 1~20 全部点亮！）】
-- 左端（左禁区深度）：\`1\`（上边）、\`2\`（左大禁区）、\`3\`（下边）
-- 左半场（蓝衣客队 \`away\` 的进攻半场！）：上边路 \`4/5\`、**左肋半空间 \`6\`**、**中路弧顶 \`7\`**、**右肋半空间 \`8\`**、下边路 \`9/10\`
-- 右半场（红衣主队 \`home\` 的进攻半场！）：上边路 \`11/12\`、**左肋半空间 \`13\`**、**中路黄金14区 \`14\`**、**右肋半空间 \`15\`**、下边路 \`16/17\`
-- 右端（右禁区深度）：\`18\`（上边）、\`20\`（右大禁区）、\`19\`（下边）
-- **高亮规则**：每次 \`highlight_zone\` 只点亮 **1~4 个** 与当前句台词精准对应的关键格子（例如讲蓝衣曼城进攻半空间只点 \`["6", "8"]\`；讲弱侧边路只点 \`["4", "5"]\` 或 \`["9", "10"]\`；讲红衣主队 14 区点 \`["14"]\`；切下一概念时传 \`clear: true\` 清掉旧高亮），**绝对禁止一次点亮超过 6 个格子或 1~20 全点亮**！
-
-【战术动画戏剧弧编排（让画面真正把 20 区理论演活）】
-- 讲到「校队扎堆/挤成一团/蜜蜂」时：用 \`batch_move_players\` 把 4~5 名主角队球员故意**挤到同一侧边路区域**（例如全塞进 \`MID_ATT_LW\`），立刻演出反面教材的拥挤感！
-- 讲到「瓜迪奥拉 20 区 / 五通道拉开 / 不扎堆」时：切 \`top_down_2d\` 全景俯视 + 执行 \`set_formation\`（如 \`3-2-5\`）让球员瞬间散开占满五条通道 + 点亮对应半空间（如蓝衣攻左半场点 \`["6", "8"]\`）！
-- 讲到「边锋拉边 / 肋部渗透 / 斜向传球 / 转移弱侧」时：用 \`focus_players\` 电影级明暗聚焦 3~4 名核心球员 + \`pass_ball\` + \`draw_arrow\`（蓝衣传球线用 \`#38bdf8\` 或 \`#fbbf24\`）把斜向三角和转移路线画出来！
+【核心铁律 2：认准主角球队，每段只演 1 个清晰教学画面！】
+- 先核对上方真实阵容：若蓝衣曼城是主队（\`team="home"\`，左攻右），就**全程操控 \`HOME_*\` 蓝衣曼城**演示瓜迪奥拉 20 区进攻（右半场进攻区 \`Z11\`–\`Z20\`）；若蓝衣曼城是客队（\`team="away"\`，右攻左），则操控 \`AWAY_*\` 攻左半场 \`Z1\`–\`Z10\`。
+- **每段切换新概念前必须先 \`clear_annotations\`**（清空上一段残留的箭头、旧高亮和旧聚焦，保持演播室画面干净清爽！）。
+- **必须用动作+聚焦把概念“演出来”，而不是原地空喊**：
+  1. **演「校队扎堆/挤成一团」**：把主角队 4 名进攻球员用 \`batch_move_players\` 全挤进**同一个格子**（如全塞进 \`Z12\`），点亮 \`["12"]\` 并 \`focus_players\` 聚焦这 4 人，一秒看穿“挤成一坨传不出去”！
+  2. **演「瓜迪奥拉 20 区五通道拉开（3-2-5）」**：切 \`top_down_2d\` 全景俯视，把蓝衣 5 名前场精准分散站进五条不同通道（例如左攻右时：多库 \`HOME_LW\`→\`Z12\`、福登 \`HOME_AM\`→\`Z13\`、哈兰德 \`HOME_CF\`→\`Z20\`或\`Z14\`、恩佐 \`HOME_DM2\`→\`Z15\`、塞梅尼奥 \`HOME_RW\`→\`Z17\`，双后腰护在 \`Z6\`/\`Z8\`），点亮核心通道 \`["13","14","15"]\`！
+  3. **演「铁律：纵道最多 2 人 / 横线最多 3 人」**：直接用 \`focus_players\` 聚焦**同一条纵道上的 2 个人**（例如 \`Z5\`+\`Z12\` 的 2 人，点亮 \`["5","12"]\`）或**同一条横线上的 3 个人**（例如 \`Z13\`+\`Z14\`+\`Z15\` 的 3 人，点亮 \`["13","14","15"]\`），让观众直接数人头看懂铁律！
+  4. **演「强侧吸引 → 弱侧空当转移 → 绝杀」**：先让球和蓝衣在强侧 \`Z12\`/\`Z13\` 配合（聚焦 2~3 人），然后点亮弱侧空当 \`["17"]\`（或 \`["16","17"]\`），用 \`pass_ball\` + 黄色长传箭头 \`draw_arrow(from_player_id -> to_player_id, color:"#fbbf24")\` 直接打到弱侧边锋，再传进 \`Z20\` 中锋完成致命一击！
 
 【硬红线】
 1. 必须严格输出与输入完全一致的 ${lockedPayload.length} 个 segments，**严禁增删段落，严禁改写 dialogue.text 的任何一个字**！
-2. 严禁输出像素坐标！空间位置只能用合法 ZoneId：${VALID_ZONES.join(', ')}
-3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}（默认中全景，慎用 player_vision_ots）。
+2. 严禁输出像素坐标！空间位置优先用 \`Z1\`~\`Z20\`，合法 ZoneId 列表：${VALID_ZONES.join(', ')}
+3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}（默认用 top_down_2d / broadcast_main / behind_goal_high / tactical_orbit 展现多人空间，慎用 player_vision_ots）。
 4. 可用 tactics_cues.action 规范：
    ${JSON.stringify(DIRECTOR_TOOL_SPEC, null, 2)}
 5. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。
 6. 每个 tactics_cues 元素的标准结构示例（trigger 必须包含 type 字段）：
    {
      "cue_id": "cue_1_1",
-     "trigger": { "type": "word_anchor", "match_text": "五通道", "offset_ms": 0, "resolved_abs_ms": null },
-     "action": "set_formation",
-     "params": { "team": "away", "formation": "3-2-5", "duration_ms": 1200 }
+     "trigger": { "type": "word_anchor", "match_text": "挤成一团", "offset_ms": 0, "resolved_abs_ms": null },
+     "action": "batch_move_players",
+     "params": {
+       "duration_ms": 1000,
+       "intents": [
+         { "player_id": "HOME_LW", "team": "home", "target_zone": "Z12" },
+         { "player_id": "HOME_AM", "team": "home", "target_zone": "Z12" },
+         { "player_id": "HOME_CF", "team": "home", "target_zone": "Z12" },
+         { "player_id": "HOME_DM2", "team": "home", "target_zone": "Z12" }
+       ],
+       "focus_players": ["HOME_LW", "HOME_AM", "HOME_CF", "HOME_DM2"]
+     }
    }`;
 
   const directorUser = `节目主题：${req.topic}

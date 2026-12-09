@@ -1,5 +1,16 @@
 import * as THREE from 'three';
 import {
+  G20_X1,
+  G20_X2,
+  G20_X4,
+  G20_X5,
+  G20_Y1,
+  G20_Y2,
+  G20_Y3,
+  G20_Y4,
+  GUARDIOLA_20_ZONES,
+} from '../director/tacticalMapper.js';
+import {
   PITCH_LENGTH_M,
   PITCH_WIDTH_M,
   type HighlightSemanticPreset,
@@ -50,60 +61,6 @@ const THEME_PALETTES: Record<
 
 const TEX_W = 2048;
 const TEX_H = 1326;
-
-// 瓜迪奥拉（Pep Guardiola）经典 20 区精确几何划分（105m × 68m 标准球场，进攻方向左 -> 右）
-// 严格对齐 FIFA 大小禁区线：
-// 左端禁区排：1（上边）、2（本方大禁区）、3（下边）
-// 左半场：上边路 4/5、左肋 6、中路 7、右肋 8、下边路 9/10
-// 右半场：上边路 11/12、左肋 13、中路黄金 14 区、右肋 15、下边路 16/17
-// 右端禁区排：18（上边）、20（对方大禁区）、19（下边）
-const G20_X1 = 16.5 / PITCH_LENGTH_M; // 左大禁区线 (16.5m)
-const G20_X2 = (16.5 + PITCH_LENGTH_M / 2) / 2 / PITCH_LENGTH_M; // 左半场边路中点 (34.5m)
-const G20_X3 = 0.5; // 中线 (52.5m)
-const G20_X4 = (PITCH_LENGTH_M / 2 + (PITCH_LENGTH_M - 16.5)) / 2 / PITCH_LENGTH_M; // 右半场边路中点 (70.5m)
-const G20_X5 = (PITCH_LENGTH_M - 16.5) / PITCH_LENGTH_M; // 右大禁区线 (88.5m)
-
-const G20_Y1 = (PITCH_WIDTH_M - 40.32) / 2 / PITCH_WIDTH_M; // 大禁区上边线延伸 (13.84m / 68m ≈ 0.2035)
-const G20_Y2 = (PITCH_WIDTH_M - 18.32) / 2 / PITCH_WIDTH_M; // 小禁区上边线延伸 (24.84m / 68m ≈ 0.3653)
-const G20_Y3 = 1 - G20_Y2; // 小禁区下边线延伸 (≈ 0.6347)
-const G20_Y4 = 1 - G20_Y1; // 大禁区下边线延伸 (≈ 0.7965)
-
-interface GuardiolaZoneRect {
-  key: string;
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-  /** 上下镜像对称且任意相邻两区零撞色的三色草坪编号 */
-  toneIdx: 0 | 1 | 2;
-}
-
-const GUARDIOLA_20_ZONES: readonly GuardiolaZoneRect[] = [
-  // 左端（本方禁区深度 0 -> 16.5m）：1、2（本方大禁区）、3
-  { key: '1', x0: 0, x1: G20_X1, y0: 0, y1: G20_Y1, toneIdx: 0 },
-  { key: '2', x0: 0, x1: G20_X1, y0: G20_Y1, y1: G20_Y4, toneIdx: 1 },
-  { key: '3', x0: 0, x1: G20_X1, y0: G20_Y4, y1: 1, toneIdx: 0 },
-  // 左半场（16.5m -> 52.5m）：上边路 4/5、左肋 6、中路 7、右肋 8、下边路 9/10
-  { key: '4', x0: G20_X1, x1: G20_X2, y0: 0, y1: G20_Y1, toneIdx: 1 },
-  { key: '5', x0: G20_X2, x1: G20_X3, y0: 0, y1: G20_Y1, toneIdx: 0 },
-  { key: '6', x0: G20_X1, x1: G20_X3, y0: G20_Y1, y1: G20_Y2, toneIdx: 2 },
-  { key: '7', x0: G20_X1, x1: G20_X3, y0: G20_Y2, y1: G20_Y3, toneIdx: 0 },
-  { key: '8', x0: G20_X1, x1: G20_X3, y0: G20_Y3, y1: G20_Y4, toneIdx: 2 },
-  { key: '9', x0: G20_X1, x1: G20_X2, y0: G20_Y4, y1: 1, toneIdx: 1 },
-  { key: '10', x0: G20_X2, x1: G20_X3, y0: G20_Y4, y1: 1, toneIdx: 0 },
-  // 右半场（52.5m -> 88.5m）：上边路 11/12、左肋 13、中路黄金 14 区、右肋 15、下边路 16/17
-  { key: '11', x0: G20_X3, x1: G20_X4, y0: 0, y1: G20_Y1, toneIdx: 2 },
-  { key: '12', x0: G20_X4, x1: G20_X5, y0: 0, y1: G20_Y1, toneIdx: 1 },
-  { key: '13', x0: G20_X3, x1: G20_X5, y0: G20_Y1, y1: G20_Y2, toneIdx: 0 },
-  { key: '14', x0: G20_X3, x1: G20_X5, y0: G20_Y2, y1: G20_Y3, toneIdx: 1 },
-  { key: '15', x0: G20_X3, x1: G20_X5, y0: G20_Y3, y1: G20_Y4, toneIdx: 0 },
-  { key: '16', x0: G20_X3, x1: G20_X4, y0: G20_Y4, y1: 1, toneIdx: 2 },
-  { key: '17', x0: G20_X4, x1: G20_X5, y0: G20_Y4, y1: 1, toneIdx: 1 },
-  // 右端（对方禁区深度 88.5m -> 105m）：18（上边）、20（对方大禁区）、19（下边）
-  { key: '18', x0: G20_X5, x1: 1, y0: 0, y1: G20_Y1, toneIdx: 0 },
-  { key: '20', x0: G20_X5, x1: 1, y0: G20_Y1, y1: G20_Y4, toneIdx: 2 },
-  { key: '19', x0: G20_X5, x1: 1, y0: G20_Y4, y1: 1, toneIdx: 0 },
-];
 
 export class PitchBuilder {
   public readonly group = new THREE.Group();

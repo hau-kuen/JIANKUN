@@ -1,5 +1,6 @@
 import { hydrateTimeline } from '../pipeline/hydrator.js';
 import {
+  isGuardiolaZoneId,
   TacticalCoordinateMapper,
   type PlayerIntent,
   type Point,
@@ -125,27 +126,42 @@ export class TimelineAdapter {
       case 'move_player': {
         const rawPlayerId = String(p.player_id ?? '');
         const duration = typeof p.duration_ms === 'number' ? p.duration_ms : 900;
-        const playerId = this.resolvePlayerId(rawPlayerId, players, p.team as TeamSide | undefined);
-        if (!playerId) break;
-        if (typeof p.target_zone === 'string') {
-          const existing = players.find((pl) => pl.id === playerId);
-          // 默认 team_relative：与 set_formation 保持一致，客队(away)自动镜像攻向左侧球门
-          const pt = this.mapper.resolveSingle({
-            player_id: playerId,
-            team: (p.team as TeamSide) ?? existing?.team ?? 'home',
-            target_zone: p.target_zone as ZoneId,
-            sub_align: p.sub_align as 'center' | 'forward' | 'back' | 'wide' | 'inside' | undefined,
-            perspective: (p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative',
-          });
-          target.movePlayer(playerId, pt, duration);
-        } else if (typeof p.x === 'number' && typeof p.y === 'number') {
-          target.movePlayer(playerId, { x: p.x, y: p.y }, duration);
+        const playerId = rawPlayerId
+          ? this.resolvePlayerId(rawPlayerId, players, p.team as TeamSide | undefined)
+          : null;
+        if (playerId) {
+          if (typeof p.target_zone === 'string') {
+            const existing = players.find((pl) => pl.id === playerId);
+            // Z1~Z20 是底图绝对编号，始终不做镜像，保证人踩在对应数字格上；其余相对语义区走 team_relative
+            const persp = isGuardiolaZoneId(p.target_zone)
+              ? 'camera_absolute'
+              : ((p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative');
+            const pt = this.mapper.resolveSingle({
+              player_id: playerId,
+              team: (p.team as TeamSide) ?? existing?.team ?? 'home',
+              target_zone: p.target_zone as ZoneId,
+              sub_align: p.sub_align as 'center' | 'forward' | 'back' | 'wide' | 'inside' | undefined,
+              perspective: persp,
+            });
+            target.movePlayer(playerId, pt, duration);
+          } else if (typeof p.x === 'number' && typeof p.y === 'number') {
+            target.movePlayer(playerId, { x: p.x, y: p.y }, duration);
+          }
         }
-        if (Array.isArray(p.focus_players)) {
-          const mapped = p.focus_players
-            .map((id) => this.resolvePlayerId(String(id), players))
-            .filter((x): x is string => Boolean(x));
-          if (mapped.length > 0) target.setFocus(mapped);
+        const focusRaw = Array.isArray(p.focus_players)
+          ? p.focus_players
+          : Array.isArray(p.player_ids)
+            ? p.player_ids
+            : null;
+        if (focusRaw) {
+          if (focusRaw.length === 0) {
+            target.clearFocus();
+          } else {
+            const mapped = focusRaw
+              .map((id) => this.resolvePlayerId(String(id), players))
+              .filter((x): x is string => Boolean(x));
+            if (mapped.length > 0) target.setFocus(mapped);
+          }
         }
         break;
       }
@@ -159,11 +175,14 @@ export class TimelineAdapter {
               const resolvedId = this.resolvePlayerId(intent.player_id, players, intent.team);
               if (!resolvedId) return null;
               const existing = players.find((pl) => pl.id === resolvedId);
+              const persp = isGuardiolaZoneId(String(intent.target_zone))
+                ? 'camera_absolute'
+                : (intent.perspective ?? 'team_relative');
               return {
                 ...intent,
                 player_id: resolvedId,
                 team: intent.team ?? existing?.team ?? 'home',
-                perspective: intent.perspective ?? 'team_relative',
+                perspective: persp,
               };
             })
             .filter((x): x is PlayerIntent => x !== null);
@@ -175,10 +194,14 @@ export class TimelineAdapter {
           }
         }
         if (Array.isArray(p.focus_players)) {
-          const mapped = p.focus_players
-            .map((id) => this.resolvePlayerId(String(id), players))
-            .filter((x): x is string => Boolean(x));
-          if (mapped.length > 0) target.setFocus(mapped);
+          if (p.focus_players.length === 0) {
+            target.clearFocus();
+          } else {
+            const mapped = p.focus_players
+              .map((id) => this.resolvePlayerId(String(id), players))
+              .filter((x): x is string => Boolean(x));
+            if (mapped.length > 0) target.setFocus(mapped);
+          }
         }
         break;
       }
@@ -191,11 +214,14 @@ export class TimelineAdapter {
           if (dest) target.passBall({ x: dest.x, y: dest.y }, duration);
         } else if (typeof p.target_zone === 'string') {
           const teamSide = (p.team as TeamSide) ?? 'home';
+          const persp = isGuardiolaZoneId(p.target_zone)
+            ? 'camera_absolute'
+            : ((p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative');
           const pt = this.mapper.resolveSingle({
             player_id: '__ball__',
             team: teamSide,
             target_zone: p.target_zone as ZoneId,
-            perspective: (p.perspective as 'team_relative' | 'camera_absolute') ?? 'team_relative',
+            perspective: persp,
           });
           target.passBall(pt, duration);
         } else if (typeof p.x === 'number' && typeof p.y === 'number') {
@@ -346,11 +372,12 @@ export class TimelineAdapter {
       if (pl) return { x: pl.x, y: pl.y };
     }
     if (typeof zone === 'string') {
+      const effectivePersp = isGuardiolaZoneId(zone) ? 'camera_absolute' : perspective;
       return this.mapper.resolveSingle({
         player_id: '__arrow__',
         team,
         target_zone: zone as ZoneId,
-        perspective,
+        perspective: effectivePersp,
       });
     }
     if (point && typeof point === 'object' && 'x' in point && 'y' in point) {

@@ -25,7 +25,7 @@ const subText = $<HTMLSpanElement>('subText');
 
 let selectedPlayer: StudioPlayer | null = null;
 let customPlayerSeq = 1;
-let currentPresetId: ScenePresetId = 'mun_mci';
+let currentPresetId: ScenePresetId = 'mci_mun';
 
 const studio = new TacticalStudio3D({
   initialTheme: 'deep_blue',
@@ -47,7 +47,7 @@ const studio = new TacticalStudio3D({
 });
 
 studio.mount(canvasHost);
-loadPreset('mun_mci');
+loadPreset('mci_mun');
 
 // 将实例挂到 window，便于外部脚本或浏览器自动化直接驱动
 (window as unknown as { __JIANKUN_STUDIO__: TacticalStudio3D }).__JIANKUN_STUDIO__ = studio;
@@ -372,6 +372,7 @@ let loadedPresets: PresetMeta[] = [];
 let currentDraftTitle = '';
 
 const PRESET_TEAM_LABELS: Record<ScenePresetId, { home: string; away: string }> = {
+  mci_mun: { home: '蓝衣曼城', away: '红衣曼联' },
   mun_mci: { home: '红衣曼联', away: '蓝衣曼城' },
   ars_liv: { home: '红衣阿森纳', away: '绿衣利物浦' },
   '325_442': { home: '红衣进攻方(3-2-5)', away: '蓝衣防守方(4-4-2)' },
