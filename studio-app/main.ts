@@ -25,6 +25,7 @@ const subText = $<HTMLSpanElement>('subText');
 
 let selectedPlayer: StudioPlayer | null = null;
 let customPlayerSeq = 1;
+let currentPresetId: ScenePresetId = 'mun_mci';
 
 const studio = new TacticalStudio3D({
   initialTheme: 'deep_blue',
@@ -166,8 +167,6 @@ $<HTMLInputElement>('chkAttackDir').addEventListener('change', (e) => {
 });
 
 // ============ 3. 球员面板 ============
-let currentPresetId: ScenePresetId = 'mun_mci';
-
 function loadPreset(id: ScenePresetId): void {
   currentPresetId = id;
   const preset = SCENE_PRESETS[id];
