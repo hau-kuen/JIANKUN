@@ -226,10 +226,70 @@
 
           <!-- 5. 管线与导出 -->
           <section class="panel" data-panel="pipeline">
-            <div class="section-title">AI 一键出片工作台（阿琨 & 小宁子）</div>
+            <div class="section-title">模型与 API 控制面板（写稿 / 配音独立可选）</div>
             <div id="apiBadge" class="status-pill">检测本地编导/配音服务中...</div>
 
-            <div class="editor-card" style="margin-top: 8px">
+            <details id="cfgDetails" class="cfg-box" style="margin-top: 8px" open>
+              <summary class="cfg-summary">
+                <span>⚙️ 模型服务商与 API Key 设置</span>
+                <span id="cfgShortTag" class="cfg-tag">加载中</span>
+              </summary>
+              <div class="cfg-body">
+                <label class="hint">写稿大模型服务商（选完自动配好地址与默认模型）</label>
+                <select id="selLlmPreset" class="full-select">
+                  <option value="deepseek">DeepSeek 官方（中文写稿推荐）</option>
+                  <option value="gemini">Google Gemini（剧本 + 配音一站）</option>
+                  <option value="qwen">通义千问 Qwen（阿里云百炼）</option>
+                  <option value="openai">OpenAI 官方</option>
+                  <option value="kimi">Kimi（月之暗面 Moonshot）</option>
+                  <option value="zhipu">智谱清言 GLM</option>
+                  <option value="ollama">本地 Ollama（零费用本机）</option>
+                  <option value="custom">自定义 OpenAI 兼容服务商</option>
+                </select>
+
+                <label class="hint" style="margin-top: 8px">
+                  写稿 API Key <span id="lblLlmKeyState" class="key-state"></span>
+                </label>
+                <input
+                  id="inpLlmKey"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="粘贴对应服务商的 API Key（留空保持已存密钥）"
+                />
+
+                <div id="rowVoiceKey" class="voice-key-row">
+                  <label class="hint" style="margin-top: 8px">
+                    🎙️ 阿琨/小宁子原声配音（Gemini Key）
+                    <span id="lblVoiceKeyState" class="key-state"></span>
+                  </label>
+                  <input
+                    id="inpVoiceKey"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="已配过可不填；写稿用 DeepSeek 时仍用此 Key 配原声"
+                  />
+                </div>
+
+                <details class="adv-box">
+                  <summary class="adv-summary">高级选项（模型名 / Base URL / 代理）</summary>
+                  <label class="hint" style="margin-top: 6px">模型名称</label>
+                  <input id="inpLlmModel" type="text" placeholder="如 deepseek-chat / gemini-3.5-flash-lite" />
+                  <label class="hint" style="margin-top: 6px">接口地址 Base URL</label>
+                  <input id="inpLlmBaseUrl" type="text" placeholder="https://api.deepseek.com/v1" />
+                  <label class="hint" style="margin-top: 6px">本地代理（国内直连 DeepSeek 可留空；调 Gemini 可填 http://127.0.0.1:7897）</label>
+                  <input id="inpProxy" type="text" placeholder="http://127.0.0.1:7897" />
+                </details>
+
+                <div class="btn-grid-2" style="margin-top: 8px">
+                  <button id="btnSaveCfg" class="btn primary">💾 保存设置</button>
+                  <button id="btnTestCfg" class="btn ghost">🔌 测试连接</button>
+                </div>
+                <div id="cfgFeedback" class="hint" style="margin-top: 6px"></div>
+              </div>
+            </details>
+
+            <div class="section-title">第 1 步：AI 写真人感口播稿（可先改字再拍）</div>
+            <div class="editor-card">
               <label class="hint">战术选题或比赛复盘题目</label>
               <input
                 id="inpTopic"
@@ -243,24 +303,48 @@
                   <option value="jiankun">阿琨单人脱口秀</option>
                 </select>
                 <label>段数</label>
-                <input id="inpSegCount" type="number" min="4" max="16" value="8" style="width: 56px; margin-top: 0" />
+                <input id="inpSegCount" type="number" min="4" max="16" value="6" style="width: 56px; margin-top: 0" />
               </div>
               <label class="toggle-row" style="padding: 4px 0">
-                <input id="chkRealTts" type="checkbox" checked />
-                <span>合成 Gemini 原生真声 WAV（自动缓存复用）</span>
+                <input id="chkPolish" type="checkbox" checked />
+                <span>开启「去 AI 味口语润色」（按写稿圣经二道洗稿）</span>
               </label>
               <div class="btn-grid-2" style="margin-top: 6px">
-                <button id="btnProduceLive" class="btn primary">✨ 一键生成并播演</button>
+                <button id="btnGenDraft" class="btn primary">✍️ 第 1 步：生成口播稿</button>
                 <button id="btnProduceMock" class="btn ghost">⚡ 离线样例演练</button>
+              </div>
+
+              <label class="hint" style="margin-top: 8px; display: block">
+                纯口播台词（可直接删改字词，下面拍成 3D 时将 100% 锁定你的台词）
+              </label>
+              <textarea
+                id="txtScriptDraft"
+                class="script-box"
+                spellcheck="false"
+                placeholder="点上方「生成口播稿」，或直接按以下格式自己写：&#10;小宁子：爸你真的假的啦...&#10;阿琨：拜托一下，你听我讲..."
+              ></textarea>
+            </div>
+
+            <div class="section-title">第 2 步：转 3D 运镜并配音开播</div>
+            <div class="editor-card">
+              <label class="toggle-row" style="padding: 2px 0 6px">
+                <input id="chkRealTts" type="checkbox" checked />
+                <span>合成阿琨 & 小宁子校准原声 WAV（3 路并发 + 自动缓存）</span>
+              </label>
+              <div class="btn-grid-2">
+                <button id="btnDirectProduce" class="btn primary">🎬 第 2 步：拍成 3D 并开播</button>
+                <button id="btnProduceLive" class="btn ghost">✨ 跳过改稿一键出片</button>
               </div>
             </div>
 
-            <div class="section-title">MasterTimeline 时间轴协议（可手动微调）</div>
-            <textarea id="txtTimeline" class="json-box" spellcheck="false"></textarea>
-            <div class="btn-grid-2" style="margin-top: 8px">
-              <button id="btnRunTimeline" class="btn primary">▶ 播放时间轴</button>
-              <button id="btnStopTimeline" class="btn ghost">■ 停止</button>
-            </div>
+            <details class="adv-box" style="margin-top: 10px">
+              <summary class="adv-summary">MasterTimeline 时间轴协议 JSON（高级调试）</summary>
+              <textarea id="txtTimeline" class="json-box" spellcheck="false" style="margin-top: 6px"></textarea>
+              <div class="btn-grid-2" style="margin-top: 8px">
+                <button id="btnRunTimeline" class="btn primary">▶ 播放时间轴</button>
+                <button id="btnStopTimeline" class="btn ghost">■ 停止</button>
+              </div>
+            </details>
 
             <div class="section-title">截图与 WebM 成片导出</div>
             <div class="btn-grid-2">

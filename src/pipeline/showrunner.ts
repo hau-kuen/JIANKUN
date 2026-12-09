@@ -85,6 +85,52 @@ export interface ShowrunnerResult {
   modelUsed: string;
 }
 
+export interface DialogueLine {
+  speaker_id: 'jiankun' | 'zhuning';
+  text: string;
+}
+
+export interface DialogueDraftRequest {
+  topic: string;
+  mode?: ShowMode;
+  segmentCount?: number;
+  matchContext?: string;
+  comedyLevel?: 'light' | 'medium' | 'high';
+  /** 是否执行第二道「去 AI 味口语润色」（默认 true） */
+  polish?: boolean;
+  provider?: ShowrunnerProvider;
+  model?: string;
+  apiKey?: string;
+  baseUrl?: string;
+  temperature?: number;
+  castPaths?: { jiankun?: string; zhuning?: string };
+  mock?: boolean;
+}
+
+export interface DialogueDraftResult {
+  title: string;
+  lines: DialogueLine[];
+  scriptText: string;
+  polished: boolean;
+  providerUsed: 'gemini' | 'openai' | 'mock';
+  modelUsed: string;
+}
+
+export interface DirectFromScriptRequest {
+  topic: string;
+  title?: string;
+  scriptText: string;
+  mode?: ShowMode;
+  resolution?: { width: number; height: number; fps: number };
+  includeStandardIntro?: boolean;
+  provider?: ShowrunnerProvider;
+  model?: string;
+  apiKey?: string;
+  baseUrl?: string;
+  castPaths?: { jiankun?: string; zhuning?: string };
+  mock?: boolean;
+}
+
 // ==========================================
 // 2. 导播台工具清单与 20 区语义坐标系规范
 // ==========================================
@@ -734,6 +780,7 @@ async function callOpenAiJson(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
     },
+    signal: AbortSignal.timeout(90_000),
     body: JSON.stringify({
       model,
       temperature,
@@ -758,6 +805,206 @@ async function callOpenAiJson(
     throw new Error('OpenAI 兼容 API 返回内容为空');
   }
   return text;
+}
+
+async function callGeminiText(
+  systemPrompt: string,
+  userPrompt: string,
+  apiKey: string,
+  primaryModel: string,
+  temperature: number
+): Promise<{ text: string; modelUsed: string }> {
+  const candidates = Array.from(
+    new Set([
+      primaryModel,
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash-lite',
+    ])
+  );
+  let lastError = 'Gemini API 请求失败';
+
+  for (const model of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(75_000),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature },
+        }),
+      });
+
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error(`Gemini API (${model}) 返回内容为空`);
+        return { text: text.trim(), modelUsed: model };
+      }
+
+      const errText = await resp.text();
+      lastError = `Gemini API (${model}) 调用失败 (${resp.status}): ${errText.slice(0, 320)}`;
+      if (resp.status === 404) break;
+      if ((resp.status === 503 || resp.status === 429) && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (resp.status !== 503 && resp.status !== 429) throw new Error(lastError);
+    }
+  }
+  throw new Error(lastError);
+}
+
+async function callOpenAiText(
+  systemPrompt: string,
+  userPrompt: string,
+  apiKey: string,
+  baseUrl: string,
+  model: string,
+  temperature: number,
+  maxTokens?: number
+): Promise<string> {
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const payload: Record<string, unknown> = {
+    model,
+    temperature,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+  if (maxTokens) payload.max_tokens = maxTokens;
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    signal: AbortSignal.timeout(75_000),
+    body: JSON.stringify(payload),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    throw new Error(`OpenAI 兼容 API 调用失败 (${resp.status}): ${errText.slice(0, 400)}`);
+  }
+
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) throw new Error('OpenAI 兼容 API 返回内容为空');
+  return text.trim();
+}
+
+/** 读取项目内《写稿圣经》去 AI 味规则 */
+export async function loadWritingStyleGuide(): Promise<string> {
+  const guidePath = resolve(PROJECT_ROOT, 'config/writing-style.md');
+  if (!existsSync(guidePath)) return '';
+  return (await readFile(guidePath, 'utf-8')).trim();
+}
+
+/** 将纯口播稿文本（阿琨：... / 小宁子：...）解析为结构化台词行 */
+export function parseDialogueScriptText(
+  scriptText: string,
+  defaultSpeaker: 'jiankun' | 'zhuning' = 'jiankun'
+): { title?: string; lines: DialogueLine[] } {
+  const lines: DialogueLine[] = [];
+  let title: string | undefined;
+
+  for (const rawLine of scriptText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const titleMatch = trimmed.match(/^(?:标题|题目|TITLE)\s*[：:]\s*(.+)$/i);
+    if (titleMatch) {
+      title = titleMatch[1].trim().replace(/^《|》$/g, '');
+      continue;
+    }
+
+    const lineMatch = trimmed.match(
+      /^(?:\d+[.、)\s]*)?(阿琨|老爸|jiankun|host|小宁子|儿子|zhuning|guest)\s*[：:]\s*(.+)$/i
+    );
+    if (lineMatch) {
+      const who = lineMatch[1].toLowerCase();
+      const speaker_id: 'jiankun' | 'zhuning' =
+        who === '小宁子' || who === '儿子' || who === 'zhuning' || who === 'guest'
+          ? 'zhuning'
+          : 'jiankun';
+      const cleaned = cleanSpokenText(lineMatch[2]);
+      if (cleaned) lines.push({ speaker_id, text: cleaned });
+    } else if (lines.length > 0) {
+      // 续行拼到上一句
+      const extra = cleanSpokenText(trimmed);
+      if (extra) lines[lines.length - 1].text += ` ${extra}`;
+    } else {
+      const cleaned = cleanSpokenText(trimmed);
+      if (cleaned) lines.push({ speaker_id: defaultSpeaker, text: cleaned });
+    }
+  }
+
+  return { title, lines };
+}
+
+/** 将结构化台词数组格式化为网页可直接编辑的纯对话文本 */
+export function formatDialogueScriptText(lines: DialogueLine[]): string {
+  return lines
+    .map((l) => `${l.speaker_id === 'zhuning' ? '小宁子' : '阿琨'}：${l.text}`)
+    .join('\n\n');
+}
+
+function resolveLlmConfig(req: {
+  provider?: ShowrunnerProvider;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}): {
+  chosen: 'gemini' | 'openai';
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+} {
+  const requestedProvider =
+    req.provider ?? ((process.env.SHOWRUNNER_PROVIDER as ShowrunnerProvider) || 'auto');
+  const geminiKey = req.apiKey ?? process.env.GEMINI_API_KEY ?? '';
+  const openaiKey = req.apiKey ?? process.env.OPENAI_API_KEY ?? '';
+
+  let chosen: 'gemini' | 'openai';
+  if (requestedProvider === 'gemini') chosen = 'gemini';
+  else if (requestedProvider === 'openai') chosen = 'openai';
+  else if (openaiKey) chosen = 'openai'; // auto 模式下若配了 DeepSeek/OpenAI 写稿优先用它，省 Gemini 配额且中文文笔更好
+  else if (geminiKey) chosen = 'gemini';
+  else {
+    throw new Error('未检测到可用大模型 API Key，请先在「模型与 API 设置」填入密钥。');
+  }
+
+  if (chosen === 'gemini') {
+    if (!geminiKey) throw new Error('当前选择 Google Gemini，但未配置 GEMINI_API_KEY');
+    return {
+      chosen,
+      apiKey: geminiKey,
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      model: req.model ?? process.env.SHOWRUNNER_GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
+    };
+  }
+
+  if (!openaiKey) throw new Error('当前选择 OpenAI 兼容服务商，但未配置 OPENAI_API_KEY');
+  return {
+    chosen,
+    apiKey: openaiKey,
+    baseUrl: req.baseUrl ?? process.env.OPENAI_BASE_URL ?? 'https://api.deepseek.com/v1',
+    model: req.model ?? process.env.SHOWRUNNER_OPENAI_MODEL ?? 'deepseek-chat',
+  };
 }
 
 /** 轻量读取项目根目录 .env（不覆盖已有 process.env） */
@@ -1218,6 +1465,320 @@ export async function generateShowScript(req: ShowrunnerRequest): Promise<Showru
     warnings,
     providerUsed: chosen,
     modelUsed,
+  };
+}
+
+// ==========================================
+// 6.5 两步真人化出片：第 1 步纯编剧（+去AI味润色） / 第 2 步锁定台词转 3D 运镜
+// ==========================================
+
+/** 第 1 步：只专注写像真人的口播对话稿（不碰任何 JSON 坐标，可选自动过一道去 AI 味口语洗稿） */
+export async function generateDialogueDraft(
+  req: DialogueDraftRequest
+): Promise<DialogueDraftResult> {
+  await loadLocalEnvIfPresent();
+  const mode: ShowMode = req.mode ?? 'jiankun-zhuning-talk';
+  const segmentCount = Math.max(4, Math.min(20, req.segmentCount ?? 6));
+  const wantPolish = req.polish ?? true;
+
+  if (req.mock) {
+    const mockTl = buildMockTimeline({ topic: req.topic, mode, segmentCount });
+    const lines: DialogueLine[] = mockTl.segments.map((s) => ({
+      speaker_id: s.dialogue.speaker_id === 'zhuning' ? 'zhuning' : 'jiankun',
+      text: s.dialogue.text,
+    }));
+    return {
+      title: mockTl.meta.title,
+      lines,
+      scriptText: formatDialogueScriptText(lines),
+      polished: false,
+      providerUsed: 'mock',
+      modelUsed: 'offline-mock-writer',
+    };
+  }
+
+  const [cast, styleGuide] = await Promise.all([
+    loadCastProfiles(req.castPaths),
+    loadWritingStyleGuide(),
+  ]);
+  const llm = resolveLlmConfig(req);
+  const temperature = req.temperature ?? 0.9;
+
+  const roleDesc =
+    mode === 'jiankun'
+      ? `只有 1 位主讲人「阿琨」：\n- 性格：${cast.jiankun.personality}\n- 口音：${cast.jiankun.accent_and_region.accent}\n- 术语：${cast.jiankun.accent_and_region.terminology_region}`
+      : `2 位父子搭档：\n- 老爸「阿琨」：${cast.jiankun.personality}\n- 10 岁儿子「小宁子」：${cast.zhuning.personality}\n- 口音：自然松弛的闽南/台湾腔口语点缀，足球术语与生活比喻 100% 用大陆习惯叫法`;
+
+  const writerSystem = `你是爆款足球短视频节目的金牌真人编剧，专门给「阿琨（老爸）」和「小宁子（10 岁校队儿子）」写口播对话稿。
+你只负责把稿子写得像真人开口聊天一样生动好笑、有画面感、有干货，**完全不用操心任何镜头或 JSON 格式**。
+
+【角色设定】
+${roleDesc}
+
+${styleGuide ? `【写稿圣经（必须严格遵守）】\n${styleGuide}` : ''}
+
+【输出格式硬要求】
+1. 第 1 行写：标题：<简短吸睛的节目标题，10~18字>
+2. 从第 2 行起，每段只用以下格式（系统会自动在最前面加固定片头，不要再写“大家好我是阿琨”自我介绍）：
+   ${mode === 'jiankun' ? '阿琨：<纯口播台词>' : '小宁子：<纯口播台词>\n阿琨：<纯口播台词>'}
+3. 共写约 ${segmentCount} 段对话。小宁子每段 20~55 字（短促皮实爱插嘴），阿琨每段 50~105 字（连贯好笑有干货）。
+4. 严禁输出任何括号动作提示（如（笑）【拍桌】）、Markdown 符号（**、#、-）或解释说明。`;
+
+  const writerUser = `本期选题：${req.topic}
+${req.matchContext ? `参考比赛/背景事实（仅基于此展开，不瞎编比分）：\n${req.matchContext}` : '类型：足球战术科普/经典打法拆解（不要编造虚拟近期比分）'}
+互动搞笑浓度：${req.comedyLevel ?? 'high'}
+
+请直接输出标题与纯口播对话稿。`;
+
+  let rawDraft: string;
+  let modelUsed = llm.model;
+
+  if (llm.chosen === 'gemini') {
+    const r = await callGeminiText(writerSystem, writerUser, llm.apiKey, llm.model, temperature);
+    rawDraft = r.text;
+    modelUsed = r.modelUsed;
+  } else {
+    rawDraft = await callOpenAiText(writerSystem, writerUser, llm.apiKey, llm.baseUrl, llm.model, temperature);
+  }
+
+  let finalText = rawDraft;
+  let polished = false;
+
+  // 第二道工序：去 AI 味口语洗稿（把书面味、总结腔和拗口长句改成真人口语）
+  if (wantPolish) {
+    const polishSystem = `你是资深短视频口播改稿编辑，专治“AI 书面味”。
+请把下面这篇足球口播稿润色得更像**真人在麦克风前脱口而出**，同时保留原意和战术知识点：
+1. 砍掉所有 AI 套话（如“这就是为什么”“换句话说”“综上所述”“不仅如此”“教科书级”“生生撕开”）。
+2. 把一口气念不完的长句拆成有气口、有停顿的短句；允许自然的口语反问和接茬感。
+3. 严禁出现括号动作提示和 Markdown 符号；不要照抄“挤地铁/抢包子/罚跑十圈”等老梗；保持「标题：...」以及「阿琨：... / 小宁子：...」逐行格式不变。`;
+
+    try {
+      if (llm.chosen === 'gemini') {
+        const pr = await callGeminiText(polishSystem, rawDraft, llm.apiKey, modelUsed, 0.72);
+        if (pr.text.length > 40) {
+          finalText = pr.text;
+          polished = true;
+        }
+      } else {
+        const pr = await callOpenAiText(polishSystem, rawDraft, llm.apiKey, llm.baseUrl, modelUsed, 0.72);
+        if (pr.length > 40) {
+          finalText = pr;
+          polished = true;
+        }
+      }
+    } catch {
+      // 润色失败时优雅保留初稿，不阻断创作
+    }
+  }
+
+  const parsed = parseDialogueScriptText(finalText, mode === 'zhuning' ? 'zhuning' : 'jiankun');
+  if (parsed.lines.length === 0) {
+    throw new Error('编剧返回的口播稿为空，请重试或检查模型配置');
+  }
+
+  return {
+    title: parsed.title || `阿琨聊球：${req.topic.slice(0, 18)}`,
+    lines: parsed.lines,
+    scriptText: formatDialogueScriptText(parsed.lines),
+    polished,
+    providerUsed: llm.chosen,
+    modelUsed,
+  };
+}
+
+/** 第 2 步：严格锁定用户确认/手改后的纯口播台词，只让导播模型配好 3D 运镜、阵型与 word_anchor */
+export async function directScriptToTimeline(
+  req: DirectFromScriptRequest
+): Promise<ShowrunnerResult> {
+  await loadLocalEnvIfPresent();
+  const mode: ShowMode = req.mode ?? 'jiankun-zhuning-talk';
+  const includeIntro = req.includeStandardIntro ?? true;
+  const res = req.resolution ?? { width: 1920, height: 1080, fps: 60 };
+  const allowedSpeakers =
+    mode === 'jiankun' ? ['jiankun'] : mode === 'zhuning' ? ['zhuning'] : ['jiankun', 'zhuning'];
+
+  const parsed = parseDialogueScriptText(
+    req.scriptText,
+    mode === 'zhuning' ? 'zhuning' : 'jiankun'
+  );
+  if (parsed.lines.length === 0) {
+    throw new Error('口播台词为空，请先生成或输入台词（格式：阿琨：... / 小宁子：...）');
+  }
+
+  const cast = await loadCastProfiles(req.castPaths);
+  const finalTitle = req.title || parsed.title || `阿琨聊球：${req.topic.slice(0, 18)}`;
+
+  // 离线 Mock 导播兜底：把用户每句台词配上平滑的交替机位与战术高亮
+  if (req.mock) {
+    const camCycle: CameraPreset[] = [
+      'broadcast_main',
+      'behind_goal_high',
+      'tactical_orbit',
+      'top_down_2d',
+    ];
+    const mockRaw: MasterTimeline = {
+      schema_version: '1.0.0',
+      project_id: `ep_script_${Date.now()}`,
+      meta: {
+        title: finalTitle,
+        resolution: res,
+        cast: { jiankun: 'config/cast/jiankun.json', zhuning: 'config/cast/zhuning.json' },
+      },
+      segments: parsed.lines.map((line, i) => ({
+        segment_id: `seg_${String(i + 1).padStart(3, '0')}`,
+        dialogue: {
+          speaker_id: line.speaker_id,
+          text: line.text,
+          emotion: line.speaker_id === 'zhuning' ? 'playful' : 'engaged',
+          pause_after_ms: 280,
+        },
+        audio: {
+          status: 'pending',
+          abs_start_ms: null,
+          abs_end_ms: null,
+          duration_ms: null,
+          word_timestamps: [],
+        },
+        layout: { mode: 'tactics_full' },
+        tactics_cues: [
+          {
+            cue_id: `cam_${i + 1}`,
+            trigger: { type: 'seg_start', offset_ms: 0, resolved_abs_ms: null },
+            action: 'set_camera',
+            params: {
+              preset: camCycle[i % camCycle.length],
+              target_zone: i % 2 === 0 ? 'CENTER_CIRCLE' : 'MID_ATT_LHS',
+              duration_ms: 1200,
+            },
+          },
+        ],
+        broll_cues: [],
+      })),
+    };
+    return {
+      timeline: prependIntroIfNeeded(mockRaw, mode, includeIntro, cast),
+      warnings: [],
+      providerUsed: 'mock',
+      modelUsed: 'offline-mock-director',
+    };
+  }
+
+  const llm = resolveLlmConfig(req);
+  const lockedPayload = parsed.lines.map((l, idx) => ({
+    segment_id: `seg_${String(idx + 1).padStart(3, '0')}`,
+    speaker_id: l.speaker_id,
+    text: l.text,
+  }));
+
+  const directorSystem = `你是 JIANKUN 3D 足球战术演播台的「导播（Director）」。
+编剧和用户已经定稿了所有口播台词。你的**唯一职责**是为这 ${lockedPayload.length} 段定稿台词编排精准的 3D 演播台战术运镜指令，输出严格合法的 MasterTimeline v1.0.0 纯 JSON。
+
+【硬红线】
+1. 必须严格输出与输入完全一致的 ${lockedPayload.length} 个 segments，**严禁增删段落，严禁改写 dialogue.text 的任何一个字**！
+2. 严禁输出像素坐标！空间位置只能用合法 ZoneId：${VALID_ZONES.join(', ')}
+3. 5 大语义机位 preset：${VALID_CAMERA_PRESETS.join(', ')}
+4. 可用 tactics_cues.action 规范：
+   ${JSON.stringify(DIRECTOR_TOOL_SPEC, null, 2)}
+5. 视觉节奏：每 1~2 段至少安排 1 次机位切换（set_camera）+ 球员跑位/传球/箭头/20区高亮；尽量用 word_anchor，且 match_text 必须是该段 dialogue.text 里原样出现的 2~5 字短词！
+6. 所有 audio 字段固定为 { "status": "pending", "abs_start_ms": null, "abs_end_ms": null, "duration_ms": null, "word_timestamps": [] }，所有 resolved_abs_ms 为 null。`;
+
+  const directorUser = `节目主题：${req.topic}
+节目标题：${finalTitle}
+目标分辨率：${res.width}x${res.height}@${res.fps}fps
+
+以下为已定稿台词（请逐段配齐 3D 运镜 tactics_cues 并直接输出合法 MasterTimeline JSON）：
+${JSON.stringify(lockedPayload, null, 2)}`;
+
+  let rawJsonText: string;
+  let modelUsed = llm.model;
+  if (llm.chosen === 'gemini') {
+    const r = await callGeminiJson(directorSystem, directorUser, llm.apiKey, llm.model, 0.35);
+    rawJsonText = r.text;
+    modelUsed = r.modelUsed;
+  } else {
+    rawJsonText = await callOpenAiJson(
+      directorSystem,
+      directorUser,
+      llm.apiKey,
+      llm.baseUrl,
+      llm.model,
+      0.35
+    );
+  }
+
+  const rawObj = JSON.parse(stripJsonFences(rawJsonText)) as Record<string, unknown>;
+  // 强制回填用户定稿的每一字台词和说话人，确保 100% 忠实于用户手改文本
+  if (Array.isArray(rawObj.segments)) {
+    const rawSegs = rawObj.segments as Array<Record<string, unknown>>;
+    rawObj.segments = lockedPayload.map((locked, idx) => {
+      const existing = rawSegs[idx] && typeof rawSegs[idx] === 'object' ? rawSegs[idx] : {};
+      const exDlg =
+        existing.dialogue && typeof existing.dialogue === 'object'
+          ? (existing.dialogue as Record<string, unknown>)
+          : {};
+      return {
+        ...existing,
+        segment_id: locked.segment_id,
+        dialogue: {
+          ...exDlg,
+          speaker_id: locked.speaker_id,
+          text: locked.text,
+        },
+      };
+    });
+  }
+
+  const { timeline, warnings } = sanitizeAndValidateTimeline(rawObj, allowedSpeakers);
+  timeline.meta.title = finalTitle;
+  return {
+    timeline: prependIntroIfNeeded(timeline, mode, includeIntro, cast),
+    warnings,
+    providerUsed: llm.chosen,
+    modelUsed,
+  };
+}
+
+/** 测试当前配置的大模型 API 连通性（极小 Token 消耗） */
+export async function testLlmConnection(override?: {
+  provider?: ShowrunnerProvider;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}): Promise<{ ok: true; provider: 'gemini' | 'openai'; model: string; latencyMs: number; reply: string }> {
+  await loadLocalEnvIfPresent();
+  const llm = resolveLlmConfig(override ?? {});
+  const t0 = Date.now();
+  let reply = '';
+  let usedModel = llm.model;
+
+  if (llm.chosen === 'gemini') {
+    const r = await callGeminiText(
+      'You are a connection test probe.',
+      'Reply with exactly OK',
+      llm.apiKey,
+      llm.model,
+      0
+    );
+    reply = r.text;
+    usedModel = r.modelUsed;
+  } else {
+    reply = await callOpenAiText(
+      'You are a connection test probe.',
+      'Reply with exactly OK',
+      llm.apiKey,
+      llm.baseUrl,
+      llm.model,
+      0,
+      16
+    );
+  }
+
+  return {
+    ok: true,
+    provider: llm.chosen,
+    model: usedModel,
+    latencyMs: Date.now() - t0,
+    reply: reply.slice(0, 40),
   };
 }
 

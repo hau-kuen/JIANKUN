@@ -304,65 +304,244 @@ $<HTMLInputElement>('chkAwayHull').addEventListener('change', (e) => {
   studio.setTacticalOverlays({ showAwayCompactHull: (e.target as HTMLInputElement).checked });
 });
 
-// ============ 5. 管线驱动与导出 ============
+// ============ 5. 模型控制面板、两步编导与导出 ============
 const txtTimeline = $<HTMLTextAreaElement>('txtTimeline');
+const txtScriptDraft = $<HTMLTextAreaElement>('txtScriptDraft');
 const apiBadge = $<HTMLDivElement>('apiBadge');
 const inpTopic = $<HTMLInputElement>('inpTopic');
 const selShowMode = $<HTMLSelectElement>('selShowMode');
 const inpSegCount = $<HTMLInputElement>('inpSegCount');
+const chkPolish = $<HTMLInputElement>('chkPolish');
 const chkRealTts = $<HTMLInputElement>('chkRealTts');
+const btnGenDraft = $<HTMLButtonElement>('btnGenDraft');
+const btnDirectProduce = $<HTMLButtonElement>('btnDirectProduce');
 const btnProduceLive = $<HTMLButtonElement>('btnProduceLive');
 const btnProduceMock = $<HTMLButtonElement>('btnProduceMock');
 
+// 模型设置面板控件
+const cfgShortTag = $<HTMLSpanElement>('cfgShortTag');
+const selLlmPreset = $<HTMLSelectElement>('selLlmPreset');
+const inpLlmKey = $<HTMLInputElement>('inpLlmKey');
+const lblLlmKeyState = $<HTMLSpanElement>('lblLlmKeyState');
+const rowVoiceKey = $<HTMLDivElement>('rowVoiceKey');
+const inpVoiceKey = $<HTMLInputElement>('inpVoiceKey');
+const lblVoiceKeyState = $<HTMLSpanElement>('lblVoiceKeyState');
+const inpLlmModel = $<HTMLInputElement>('inpLlmModel');
+const inpLlmBaseUrl = $<HTMLInputElement>('inpLlmBaseUrl');
+const inpProxy = $<HTMLInputElement>('inpProxy');
+const btnSaveCfg = $<HTMLButtonElement>('btnSaveCfg');
+const btnTestCfg = $<HTMLButtonElement>('btnTestCfg');
+const cfgFeedback = $<HTMLDivElement>('cfgFeedback');
+
+interface PresetMeta {
+  id: string;
+  label: string;
+  engine: 'gemini' | 'openai';
+  baseUrl: string;
+  defaultModel: string;
+}
+
+interface SafeConfigSnapshot {
+  preset: string;
+  presetLabel: string;
+  engine: 'gemini' | 'openai';
+  baseUrl: string;
+  model: string;
+  proxy: string;
+  hasLlmKey: boolean;
+  llmKeyMasked: string;
+  hasGeminiKey: boolean;
+  geminiKeyMasked: string;
+  readyForLiveShowrunner: boolean;
+  readyForGeminiTts: boolean;
+  presets: PresetMeta[];
+}
+
+let loadedPresets: PresetMeta[] = [];
+let currentDraftTitle = '';
+
 txtTimeline.value = JSON.stringify(DEMO_MASTER_TIMELINE, null, 2);
 
-async function checkLocalApiHealth(): Promise<void> {
-  try {
-    const resp = await fetch('/api/health');
-    if (!resp.ok) throw new Error('offline');
-    const data = (await resp.json()) as {
-      readyForLiveShowrunner: boolean;
-      readyForGeminiTts: boolean;
-    };
-    if (data.readyForLiveShowrunner && data.readyForGeminiTts) {
-      apiBadge.className = 'status-pill ready';
-      apiBadge.textContent = '● 本地出片服务已就绪：大模型编导 + Gemini 原生真声 TTS 可用';
-    } else if (data.readyForLiveShowrunner) {
-      apiBadge.className = 'status-pill ready';
-      apiBadge.textContent = '● 本地编导 API 已就绪（未配 GEMINI_API_KEY，配音将自动使用浏览器试听）';
-    } else {
-      apiBadge.className = 'status-pill warn';
-      apiBadge.textContent = '● 本地服务在线：暂未在 .env 配置密钥，一键生成将自动走离线样例模式';
-    }
-  } catch {
-    apiBadge.className = 'status-pill';
-    apiBadge.textContent = '○ 静态预览模式（运行 npm run studio 可启用一键 AI 编导与配音服务）';
+function applyPresetUi(presetId: string, overwriteFields: boolean): void {
+  const meta = loadedPresets.find((p) => p.id === presetId);
+  rowVoiceKey.classList.toggle('hidden', presetId === 'gemini');
+  if (meta && overwriteFields) {
+    inpLlmModel.value = meta.defaultModel;
+    inpLlmBaseUrl.value = meta.baseUrl;
   }
 }
 
-void checkLocalApiHealth();
+async function loadStudioConfig(): Promise<void> {
+  try {
+    const resp = await fetch('/api/config');
+    if (!resp.ok) throw new Error('offline');
+    const data = (await resp.json()) as { ok: boolean; config: SafeConfigSnapshot };
+    if (!data.ok || !data.config) throw new Error('invalid');
 
-async function runProduce(forceMock: boolean): Promise<void> {
+    const cfg = data.config;
+    loadedPresets = cfg.presets ?? [];
+    selLlmPreset.value = cfg.preset;
+    inpLlmModel.value = cfg.model;
+    inpLlmBaseUrl.value = cfg.baseUrl;
+    inpProxy.value = cfg.proxy;
+    inpLlmKey.value = '';
+    inpVoiceKey.value = '';
+    applyPresetUi(cfg.preset, false);
+
+    lblLlmKeyState.textContent = cfg.hasLlmKey
+      ? `（已存 ${cfg.llmKeyMasked || '本地免密'}）`
+      : '（未填）';
+    lblVoiceKeyState.textContent = cfg.hasGeminiKey
+      ? `（已就绪 ${cfg.geminiKeyMasked}）`
+      : '（未填，将用浏览器兜底）';
+    cfgShortTag.textContent = `${cfg.preset.toUpperCase()} · ${cfg.model}`;
+
+    if (cfg.readyForLiveShowrunner && cfg.readyForGeminiTts) {
+      apiBadge.className = 'status-pill ready';
+      apiBadge.textContent = `● 已就绪：写稿 [${cfg.preset}/${cfg.model}] + 配音 [阿琨/小宁子原声]`;
+    } else if (cfg.readyForLiveShowrunner) {
+      apiBadge.className = 'status-pill ready';
+      apiBadge.textContent = `● 写稿已就绪 [${cfg.preset}/${cfg.model}]（配音将使用浏览器试听）`;
+    } else {
+      apiBadge.className = 'status-pill warn';
+      apiBadge.textContent = '● 本地服务在线：请在下方选择服务商并填入 API Key';
+    }
+  } catch {
+    apiBadge.className = 'status-pill';
+    apiBadge.textContent = '○ 静态预览模式（运行 npm run studio 可启用本地出片与模型面板）';
+    cfgShortTag.textContent = '离线';
+  }
+}
+
+selLlmPreset.addEventListener('change', () => {
+  applyPresetUi(selLlmPreset.value, true);
+  cfgFeedback.textContent = '已切换服务商预设，贴上 API Key 后点「保存设置」即可生效。';
+});
+
+btnSaveCfg.addEventListener('click', async () => {
+  btnSaveCfg.disabled = true;
+  cfgFeedback.textContent = '正在写入本机 .env 并热加载配置...';
+  try {
+    const resp = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        preset: selLlmPreset.value,
+        llmKey: inpLlmKey.value.trim() || undefined,
+        geminiVoiceKey: inpVoiceKey.value.trim() || undefined,
+        model: inpLlmModel.value.trim() || undefined,
+        baseUrl: inpLlmBaseUrl.value.trim() || undefined,
+        proxy: inpProxy.value.trim(),
+      }),
+    });
+    const data = (await resp.json()) as { ok: boolean; error?: string };
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    await loadStudioConfig();
+    cfgFeedback.textContent = '✅ 已保存并热生效（无需重启），可直接点「测试连接」或开始写稿。';
+  } catch (err) {
+    cfgFeedback.textContent = `❌ 保存失败：${(err as Error).message}`;
+  } finally {
+    btnSaveCfg.disabled = false;
+  }
+});
+
+btnTestCfg.addEventListener('click', async () => {
+  btnTestCfg.disabled = true;
+  cfgFeedback.textContent = '正在测试写稿大模型 API 连通性...';
+  try {
+    const resp = await fetch('/api/config/test', { method: 'POST' });
+    const data = (await resp.json()) as {
+      ok: boolean;
+      error?: string;
+      provider?: string;
+      model?: string;
+      latencyMs?: number;
+    };
+    if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    cfgFeedback.textContent = `✅ 连通成功：${data.provider} / ${data.model}（耗时 ${data.latencyMs}ms）`;
+  } catch (err) {
+    cfgFeedback.textContent = `❌ 连通失败：${(err as Error).message}`;
+  } finally {
+    btnTestCfg.disabled = false;
+  }
+});
+
+void loadStudioConfig();
+
+function setPipelineBusy(busy: boolean): void {
+  btnGenDraft.disabled = busy;
+  btnDirectProduce.disabled = busy;
+  btnProduceLive.disabled = busy;
+  btnProduceMock.disabled = busy;
+}
+
+// 第 1 步：生成真人感纯口播稿（可先在文本框改字再拍）
+async function runGenerateDraft(forceMock: boolean): Promise<void> {
   const topic = inpTopic.value.trim();
   if (!topic) {
     hudStatus.textContent = '请先输入战术选题或比赛题目';
     return;
   }
-
-  btnProduceLive.disabled = true;
-  btnProduceMock.disabled = true;
+  setPipelineBusy(true);
   hudStatus.textContent = forceMock
-    ? '正在生成阿琨 & 小宁子离线样例剧本...'
-    : '总编导正在写剧本并合成阿琨 & 小宁子配音，请稍候...';
+    ? '正在载入离线样例口播稿...'
+    : chkPolish.checked
+      ? '第 1 步：编剧正在写稿并做「去 AI 味口语润色」...'
+      : '第 1 步：编剧正在生成纯口播稿...';
 
   try {
-    const resp = await fetch('/api/produce', {
+    const resp = await fetch('/api/script/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         topic,
         mode: selShowMode.value,
-        segmentCount: Number(inpSegCount.value) || 8,
+        segmentCount: Number(inpSegCount.value) || 6,
+        polish: chkPolish.checked,
+        mock: forceMock,
+      }),
+    });
+    const data = (await resp.json()) as {
+      ok: boolean;
+      error?: string;
+      title?: string;
+      scriptText?: string;
+      polished?: boolean;
+      providerUsed?: string;
+      modelUsed?: string;
+    };
+    if (!resp.ok || !data.ok || !data.scriptText) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    currentDraftTitle = data.title ?? '';
+    txtScriptDraft.value = data.scriptText;
+    hudStatus.textContent = `口播稿已就绪 [${data.providerUsed}/${data.modelUsed}${data.polished ? ' · 已去AI味润色' : ''}] — 你可以直接改字，满意后点「第 2 步」开拍`;
+  } catch (err) {
+    hudStatus.textContent = `写稿失败：${(err as Error).message}`;
+  } finally {
+    setPipelineBusy(false);
+  }
+}
+
+// 第 2 步：锁定用户定稿台词 -> 导播转 3D 运镜 -> 配音并开播
+async function runDirectAndProduce(forceMock: boolean): Promise<void> {
+  const scriptText = txtScriptDraft.value.trim();
+  if (!scriptText) {
+    hudStatus.textContent = '台词框还是空的，请先点「第 1 步：生成口播稿」或手动输入台词';
+    return;
+  }
+  setPipelineBusy(true);
+  hudStatus.textContent = '第 2 步：导播正在配 3D 运镜并 3 路并发合成阿琨 & 小宁子原声...';
+
+  try {
+    const resp = await fetch('/api/script/direct-and-produce', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic: inpTopic.value.trim(),
+        title: currentDraftTitle || undefined,
+        scriptText,
+        mode: selShowMode.value,
         synthesizeVoice: chkRealTts.checked,
         mock: forceMock,
       }),
@@ -372,6 +551,61 @@ async function runProduce(forceMock: boolean): Promise<void> {
       error?: string;
       timeline?: MasterTimeline;
       providerUsed?: string;
+      modelUsed?: string;
+      voiceMode?: string;
+      cacheHits?: number;
+      synthesized?: number;
+    };
+    if (!resp.ok || !data.ok || !data.timeline) {
+      throw new Error(data.error || `HTTP ${resp.status}`);
+    }
+    txtTimeline.value = JSON.stringify(data.timeline, null, 2);
+    const voiceSummary =
+      data.voiceMode === 'gemini-tts'
+        ? `原声WAV(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
+        : '浏览器语音试听';
+    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]，开始有声播演...`;
+    await studio.playTimeline(data.timeline);
+    hudStatus.textContent = `播演完成：${data.timeline.meta.title}`;
+  } catch (err) {
+    hudStatus.textContent = `转 3D 并配音失败：${(err as Error).message}`;
+  } finally {
+    setPipelineBusy(false);
+  }
+}
+
+async function runProduce(forceMock: boolean): Promise<void> {
+  const topic = inpTopic.value.trim();
+  if (!topic) {
+    hudStatus.textContent = '请先输入战术选题或比赛题目';
+    return;
+  }
+
+  setPipelineBusy(true);
+  hudStatus.textContent = forceMock
+    ? '正在生成阿琨 & 小宁子离线样例剧本...'
+    : '正在写稿（去AI味）→ 编排 3D 运镜 → 3 路并发合成原声，请稍候...';
+
+  try {
+    const resp = await fetch('/api/produce', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic,
+        mode: selShowMode.value,
+        segmentCount: Number(inpSegCount.value) || 6,
+        polish: chkPolish.checked,
+        synthesizeVoice: chkRealTts.checked,
+        mock: forceMock,
+      }),
+    });
+    const data = (await resp.json()) as {
+      ok: boolean;
+      error?: string;
+      timeline?: MasterTimeline;
+      scriptText?: string;
+      providerUsed?: string;
+      modelUsed?: string;
       voiceMode?: string;
       cacheHits?: number;
       synthesized?: number;
@@ -381,22 +615,24 @@ async function runProduce(forceMock: boolean): Promise<void> {
       throw new Error(data.error || `HTTP ${resp.status}`);
     }
 
+    if (data.scriptText) txtScriptDraft.value = data.scriptText;
     txtTimeline.value = JSON.stringify(data.timeline, null, 2);
     const voiceSummary =
       data.voiceMode === 'gemini-tts'
-        ? `Gemini真声(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
+        ? `原声WAV(新合成${data.synthesized ?? 0}/缓存${data.cacheHits ?? 0})`
         : '浏览器语音试听';
-    hudStatus.textContent = `出片就绪 [${data.providerUsed} | ${voiceSummary}]，开始有声播演...`;
+    hudStatus.textContent = `出片就绪 [${data.providerUsed}/${data.modelUsed} | ${voiceSummary}]，开始有声播演...`;
     await studio.playTimeline(data.timeline);
     hudStatus.textContent = `播演完成：${data.timeline.meta.title}`;
   } catch (err) {
     hudStatus.textContent = `一键出片失败：${(err as Error).message}`;
   } finally {
-    btnProduceLive.disabled = false;
-    btnProduceMock.disabled = false;
+    setPipelineBusy(false);
   }
 }
 
+btnGenDraft.addEventListener('click', () => void runGenerateDraft(false));
+btnDirectProduce.addEventListener('click', () => void runDirectAndProduce(false));
 btnProduceLive.addEventListener('click', () => void runProduce(false));
 btnProduceMock.addEventListener('click', () => void runProduce(true));
 
