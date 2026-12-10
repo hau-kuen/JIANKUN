@@ -164,7 +164,7 @@ export const DEMO_MASTER_TIMELINE: MasterTimeline = {
       segment_id: 'intro_001',
       dialogue: {
         speaker_id: 'jiankun',
-        text: '大家好，我是战术大师阿琨！',
+        text: '看球看不懂？三分钟给你讲透！',
         emotion: 'confident',
         pause_after_ms: 140,
       },
@@ -173,7 +173,7 @@ export const DEMO_MASTER_TIMELINE: MasterTimeline = {
         abs_start_ms: null,
         abs_end_ms: null,
         duration_ms: 1800,
-        word_timestamps: [{ word: '大家好，我是战术大师阿琨！', start_ms: 0, end_ms: 1800 }],
+        word_timestamps: [{ word: '看球看不懂？三分钟给你讲透！', start_ms: 0, end_ms: 1800 }],
       },
       layout: { mode: 'tactics_full' },
       tactics_cues: [
@@ -190,7 +190,7 @@ export const DEMO_MASTER_TIMELINE: MasterTimeline = {
       segment_id: 'intro_002',
       dialogue: {
         speaker_id: 'zhuning',
-        text: '别信他啦，他踢球跑两步就喘，我是小宁子！',
+        text: '爸，你跑两步就喘，还讲战术？',
         emotion: 'playful',
         pause_after_ms: 280,
       },
@@ -200,7 +200,7 @@ export const DEMO_MASTER_TIMELINE: MasterTimeline = {
         abs_end_ms: null,
         duration_ms: 2300,
         word_timestamps: [
-          { word: '别信他啦，他踢球跑两步就喘，我是小宁子！', start_ms: 0, end_ms: 2300 },
+          { word: '爸，你跑两步就喘，还讲战术？', start_ms: 0, end_ms: 2300 },
         ],
       },
       layout: { mode: 'tactics_full' },

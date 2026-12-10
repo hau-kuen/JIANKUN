@@ -396,14 +396,14 @@ export function buildShowrunnerPrompts(
     mode === 'jiankun-zhuning-talk'
       ? `
 【父子搞笑互动编排（必须严格落实，互动密度：${comedyLevel}）】
-0. 名字与片头衔接：老爸对外一律自称“阿琨”，儿子自称“小宁子”。系统会在每期最前面自动拼接固定片头（阿琨：“大家好，我是战术大师阿琨！” → 小宁子：“别信他啦，他踢球跑两步就喘，我是小宁子！”），因此你的第一段不要重复做自我介绍，直接顺着片头的拆台顺势切入本期主题！
+0. 名字与片头衔接：老爸对外一律自称“阿琨”，儿子自称“小宁子”。系统会在每期最前面自动拼接固定片头（阿琨：“看球看不懂？三分钟给你讲透！” → 小宁子：“爸，你跑两步就喘，还讲战术？”），因此你的第一段不要重复做自我介绍，直接顺着片头的拆台顺势切入本期主题！
 1. 开场破冰（第1~2段）：小宁子顺势继续调侃或用 10 岁校队小孩的贱兮兮口吻抛出反直觉灵魂发问，阿琨哭笑不得接梗破题。
 2. 战术拆解穿插笑点（中段）：每讲透 1 个硬核战术动作，就让小宁子拿“校队踢球翻车现场”（如全队追着球跑、门前偷鸡被吹越位、后卫逛街被体育老师罚跑十圈）强行类比，阿琨顺势用大陆日常比喻（早高峰挤地铁、食堂抢包子等）讲清青训底层基本功（抬头扫描、身体朝向、位置平衡）。
 3. 节奏自然交替：父子对话一捧一逗，避免连续 3 段都是同一个人干念说明书；小宁子发言短促机灵（25~60字），阿琨发言连贯有画面感（55~115字）。
 4. 结尾金句斗嘴（最后1~2段）：用一句好记的青训口诀收束，最后留一个小包袱互怼收尾。`
       : `
 【单人口播节奏】
-老爸自称“阿琨”，系统会自动前置单人固定片头（“大家好我是阿琨，趁小宁子写作业没人拆台，今天咱们直接开讲！”），正文直接切入主题；保持主持人连贯脱口秀语感，穿插自然的生活化大陆类比与自嘲吐槽，禁止 1/2/3 公文式罗列。`;
+老爸自称“阿琨”，系统会自动前置单人固定片头（“看球看不懂？小宁子不在，三分钟给你讲透。”），正文直接切入主题；保持主持人连贯脱口秀语感，穿插自然的生活化大陆类比与自嘲吐槽，禁止 1/2/3 公文式罗列。`;
 
   const systemPrompt = `你是 JIANKUN AI 足球战术节目的「总编导（Showrunner）」。
 你的唯一任务是输出一份严格符合 MasterTimeline v1.0.0 协议的纯 JSON 剧本草案（禁止输出任何 Markdown 解释文字）。
@@ -1364,11 +1364,11 @@ export function buildStandardIntroSegments(
   mode: ShowMode,
   cast?: { jiankun: CastProfile; zhuning: CastProfile }
 ): MasterTimeline['segments'] {
-  const jkIntro = cast?.jiankun.intro_line ?? '大家好，我是战术大师阿琨！';
-  const znIntro = cast?.zhuning.intro_line ?? '别信他啦，他踢球跑两步就喘，我是小宁子！';
+  const jkIntro = cast?.jiankun.intro_line ?? '看球看不懂？三分钟给你讲透！';
+  const znIntro = cast?.zhuning.intro_line ?? '爸，你跑两步就喘，还讲战术？';
   const jkSolo =
-    cast?.jiankun.solo_intro_line ??
-    '大家好我是阿琨，趁小宁子写作业没人拆台，今天咱们直接开讲！';
+    cast?.jiankun.solo_intro_line ?? '看球看不懂？小宁子不在，三分钟给你讲透。';
+  const znSolo = cast?.zhuning.solo_intro_line ?? '爸不在，看球看不懂？我替他讲明白！';
 
   if (mode === 'jiankun') {
     return [
@@ -1394,7 +1394,7 @@ export function buildStandardIntroSegments(
     return [
       {
         segment_id: 'intro_001',
-        dialogue: { speaker_id: 'zhuning', text: znIntro, emotion: 'playful', pause_after_ms: 240 },
+        dialogue: { speaker_id: 'zhuning', text: znSolo, emotion: 'playful', pause_after_ms: 240 },
         audio: { status: 'pending', abs_start_ms: null, abs_end_ms: null, duration_ms: null, word_timestamps: [] },
         layout: { mode: 'tactics_full' },
         tactics_cues: [
@@ -1452,7 +1452,11 @@ function prependIntroIfNeeded(
 ): MasterTimeline {
   if (!includeStandardIntro) return timeline;
   const firstText = timeline.segments[0]?.dialogue.text ?? '';
-  if (firstText.includes('我是战术大师阿琨') || firstText.includes('趁小宁子写作业')) {
+  if (
+    firstText.includes('看球看不懂') ||
+    firstText.includes('小宁子不在') ||
+    firstText.includes('爸不在')
+  ) {
     return timeline;
   }
   const introSegs = buildStandardIntroSegments(mode, cast);

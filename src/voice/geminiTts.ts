@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { WordTimestamp } from '../types/timeline.js';
 import type { TtsProvider, TtsSynthesizeInput, TtsSynthesizeResult } from './types.js';
+import { stripWavExtraChunks } from './wavUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -298,7 +299,9 @@ export class GeminiNativeTts implements TtsProvider {
     const rawBuf = Buffer.from(audioDataB64, 'base64');
     const rateMatch = mimeType.match(/rate=(\d+)/i);
     const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-    const wavBuf = mimeType.includes('wav') ? rawBuf : pcm16ToWav(rawBuf, sampleRate, 1);
+    const wavBuf = mimeType.includes('wav')
+      ? stripWavExtraChunks(rawBuf) // Gemini 的 wav 在 data 后带 C2PA chunk，必须剥掉，否则被当 PCM 播成沙沙声
+      : pcm16ToWav(rawBuf, sampleRate, 1);
     await writeFile(filePath, wavBuf);
 
     const { durationMs } = readWavDurationMs(wavBuf);
